@@ -9,6 +9,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-05
+
 ### Added
 
 - The status line shows when the 7-day window resets, as the 5-hour part
@@ -45,8 +47,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   its login is refreshed only when that read is due (#140).
 - `cc-shift status --json` has two new fields per account: `read_at` and
   `failing` (#140).
-- `cc-shift add <name>` clears the wait after failed refreshes of that
+- `cc-shift login <name>` clears the wait after failed refreshes of that
   account, so its new login is tried at once (#140).
+- `state.json` keeps the failing refreshes and reads under `failing`. A
+  version before 0.1.6 refuses a state file with that field, so going back
+  needs it removed first (#140).
 - `cc-shift stats --cost` knows the prices of Claude Fable 5.2 and Claude
   Mythos 5.2 ($8 input, $40 output per million tokens), from Anthropic's
   pricing page of 2026-12-05 (#130).
@@ -59,6 +64,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (#144).
 - Messages that told you to run `cc-shift add <name>` now say
   `cc-shift login <name>`, and `login` can no longer name a profile (#144).
+- jiff, the date and time library, is updated to 1.1.0 (#138).
 
 ## [0.1.5] - 2026-10-27
 
@@ -336,7 +342,8 @@ Claude accounts on macOS on its own, before a usage limit is hit.
 - A token is never a command-line argument: Keychain writes and HTTP
   requests receive it on stdin.
 
-[Unreleased]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.2...v0.1.3
