@@ -99,6 +99,17 @@ pub enum Error {
     /// An HTTP request got no response.
     #[error("{0}")]
     Http(String),
+    /// Anthropic answered with a status that is neither success nor a
+    /// refused login, such as 429 or a server error.
+    #[error("{what} answered with status {status}")]
+    Status {
+        /// The request, for example `refreshing 'work'`.
+        what: String,
+        /// The HTTP status code.
+        status: u16,
+        /// The seconds the `retry-after` header asked to wait, if any.
+        retry_after: Option<i64>,
+    },
     /// Anthropic's token endpoint refused a refresh: the login is revoked or
     /// expired.
     #[error("'{0}' is logged out; run 'cc-shift add {0}' and /login")]

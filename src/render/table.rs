@@ -90,8 +90,33 @@ fn cell(window: Option<Window>, now: i64, paint: Paint) -> String {
     )
 }
 
-/// The state column.
+/// Numbers older than this, in seconds, show their age in the state column.
+const SHOW_AGE_AFTER: i64 = 60 * 60;
+
+/// The state column: the state, then how old the numbers are when they are
+/// old, then the failure when the last refresh or read failed.
 fn state(row: &Row, now: i64, paint: Paint) -> String {
+    let mut text = status(row, now, paint);
+    if row.status == Status::LoggedOut {
+        return text;
+    }
+    if let Some(at) = row.read_at.filter(|at| now - at >= SHOW_AGE_AFTER) {
+        text.push_str(&paint.yellow(&format!(" · read {} ago", time_left(now - at))));
+    }
+    if let Some(failing) = row.failing {
+        let why = failing
+            .status
+            .map_or_else(|| "no answer".to_owned(), |s| format!("status {s}"));
+        text.push_str(&paint.yellow(&format!(
+            " · failing ({why}) · retry in {}",
+            time_left((failing.retry_at - now).max(0))
+        )));
+    }
+    text
+}
+
+/// The state itself.
+fn status(row: &Row, now: i64, paint: Paint) -> String {
     match &row.status {
         Status::Active => paint.green("active"),
         Status::Next => paint.bold("next"),
@@ -107,6 +132,7 @@ fn state(row: &Row, now: i64, paint: Paint) -> String {
 mod tests {
     use super::table;
     use crate::render::Paint;
+    use crate::store::state::Failing;
     use crate::usage::Thresholds;
     use crate::usage::Window;
     use crate::usage::overview::{Overview, Row, Status};
@@ -131,6 +157,8 @@ mod tests {
             five_hour: five,
             seven_day: seven,
             confirmed: true,
+            read_at: None,
+            failing: None,
         }
     }
 
@@ -198,6 +226,50 @@ mod tests {
                 .starts_with("cc-shift · 0 accounts · 0 free now · not set up"),
             "{}",
             table(&view, NOW, Paint::new(false))
+        );
+    }
+
+    #[test]
+    fn old_numbers_show_their_age_and_a_failure_its_retry() {
+        let fresh = Row {
+            read_at: Some(NOW - 600),
+            ..row("fresh", Status::Next, None, None)
+        };
+        let old = Row {
+            read_at: Some(NOW - 6 * 86_400 - 3600),
+            failing: Some(Failing {
+                since: NOW - 6 * 86_400,
+                attempts: 9,
+                status: Some(429),
+                retry_at: NOW + 240,
+            }),
+            ..row("old", Status::Ready, None, window(32.0, 59_340))
+        };
+        let silent = Row {
+            failing: Some(Failing {
+                since: NOW - 60,
+                attempts: 1,
+                status: None,
+                retry_at: NOW + 240,
+            }),
+            ..row("silent", Status::Ready, None, None)
+        };
+        let view = Overview {
+            rows: vec![fresh, old, silent],
+            active: None,
+            next: Some("fresh".to_owned()),
+            free: 3,
+            first_free: None,
+            thresholds: Thresholds::default(),
+        };
+        assert_eq!(
+            table(&view, NOW, Paint::new(false)),
+            "cc-shift · 3 accounts · 3 free now · not set up: run cc-shift setup · next fresh\n\
+             \n\
+             \x20 ACCOUNT  5-HOUR                   7-DAY                    STATE\n\
+             \x20 fresh    not started              not started              next\n\
+             \x20 old      not started              ███░░░░░░░  32%  16h29m  ready · read 6d1h ago · failing (status 429) · retry in 4m\n\
+             \x20 silent   not started              not started              ready · failing (no answer) · retry in 4m\n"
         );
     }
 }

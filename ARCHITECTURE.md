@@ -68,7 +68,7 @@ For both usage windows Claude Code reports, the 5-hour and the 7-day window: the
 - **The active account:** Claude Code passes `rate_limits` to the status line command after every reply, with `five_hour` and `seven_day`, each a `used_percentage` and a `resets_at` (<https://code.claude.com/docs/en/statusline>). No token is needed. The docs say this is sent for Pro and Max accounts. When the status line has reported no new numbers for a minute, `cc-shift` also reads the active account from the usage endpoint with its access token (#123).
 - **A parked account:** `cc-shift` sends its access token to Anthropic's usage endpoint, `GET https://api.anthropic.com/api/oauth/usage`, which returns the same two windows. The endpoint is not documented and has changed shape before, so `cc-shift` accepts both known shapes.
 
-A source that fails or returns an unknown shape makes that account "unknown". It is shown as such and chosen last, and never stops `cc-shift` as a whole (#8).
+A source that fails or returns an unknown shape makes that account "unknown". It is shown as such and chosen last, and never stops `cc-shift` as a whole (#8). An account whose last refresh or read failed counts with the unknown ones unless its last numbers show it full (#140).
 
 ### Which account is next
 
@@ -95,7 +95,7 @@ The status line reports the usage of the window's last response. Right after a s
 
 The status line names the account the window really uses. Right after a switch it shows `moving to <account>` until the window's next request runs on the new login.
 
-The status line prints at once. Slow work (refreshing a parked login, reading an account's usage when its numbers are not yet confirmed or older than five minutes, or one minute for the active account) runs in a detached `cc-shift refresh`. Only one runs at a time.
+The status line prints at once. Slow work (refreshing a parked login, reading an account's usage when its numbers are not yet confirmed or older than 30 minutes, or one minute for the active account) runs in a detached `cc-shift refresh`. Only one runs at a time; `cc-shift refresh` run by hand says so when another is busy. Nothing on this machine spends a parked account, so its numbers change only when a window resets, which `cc-shift` already knows; reading them every 30 minutes keeps the calls to Anthropic few (#140).
 
 ### Several windows
 
@@ -120,7 +120,7 @@ At `cc-shift setup` the login already in `~/.claude` has no profile. It is a sep
 
 ### Refreshing parked logins
 
-A parked login has no Claude Code process to refresh it, so `cc-shift` does. When a parked access token is close to expiry, `cc-shift` takes the lock, sends the refresh token to Anthropic's OAuth token endpoint, and writes the new tokens back to the same item at once. `cc-shift` never refreshes the active login: Claude Code does that. A refused refresh (a revoked login) marks the account logged out; `cc-shift add <name>` and `/login` fix it. Any other failure leaves the item as it was.
+A parked login has no Claude Code process to refresh it, so `cc-shift` does. When a parked account's usage is due to be read and its access token is close to expiry, `cc-shift` takes the lock, sends the refresh token to Anthropic's OAuth token endpoint, and writes the new tokens back to the same item at once. Every request names itself `User-Agent: cc-shift/<version>`: the token endpoint answers curl's own `curl/<version>` with 429 before it looks at the token (#140). Claude Code has no command that refreshes a login without a prompt, and a prompt would spend usage and start the 5-hour window, so `cc-shift` makes the call itself. `cc-shift` never refreshes the active login: Claude Code does that. A refused refresh (a revoked login) marks the account logged out; `cc-shift add <name>` and `/login` fix it. Any other failure leaves the item as it was. Every failed refresh or read, a refused one included, is recorded per account in the state with its time and status, and the account is not asked again until the wait is over: 5 minutes after the first failure, doubled per further failure up to 6 hours, and never shorter than the `retry-after` of a 429 (<https://platform.claude.com/docs/en/api/rate-limits>). A success clears the record, and so does `cc-shift add <name>`. A failing account keeps its last numbers, `cc-shift status` shows their age and the failure, and the selection rule ranks it with the unknown accounts, after every account with current numbers.
 
 ## 6. Where things are stored
 
@@ -130,7 +130,7 @@ A parked login has no Claude Code process to refresh it, so `cc-shift` does. Whe
 | One folder per profile, used for its `/login` | `~/.claude-profiles/<name>/` | cc-shift, Claude Code |
 | Parked logins | macOS: Keychain, the item of each profile folder. Linux: `~/.claude-profiles/<name>/.credentials.json`, the same on Windows | Claude Code at `/login`; cc-shift on a switch or refresh |
 | The active login | macOS: Keychain, `Claude Code-credentials` (the item of `~/.claude`). Linux: `~/.claude/.credentials.json`, on Windows `%USERPROFILE%\.claude\.credentials.json` | Claude Code; cc-shift on a switch |
-| Active account, usage per account, unfinished switch, thresholds | `~/.claude-profiles/state.json` | cc-shift |
+| Active account, usage per account, failing refreshes and reads, unfinished switch, thresholds | `~/.claude-profiles/state.json` | cc-shift |
 | The history | `~/.claude-profiles/history.jsonl`, and `history.1.jsonl` after it rotates at about 1 MB | cc-shift |
 | The locks | `~/.claude-profiles/.lock` (state and switches), `.refresh-lock` (one refresh at a time), `.history-lock` | cc-shift |
 | Token counts read from the transcripts, per file | `~/.claude-profiles/stats-cache.json` | cc-shift stats |
@@ -178,7 +178,8 @@ src/
 │                 auto: when to switch on its own and where to go
 ├── anthropic/    http: requests through curl with the request on stdin;
 │                 oauth: the refresh and usage calls; parked: keeping
-│                 parked accounts ready
+│                 parked accounts ready; backoff: the wait after a
+│                 failed refresh or read
 └── claude_code/  settings (cc-shift setup), statusline (record and print),
                   launch (exec claude for cc-shift add)
 ```

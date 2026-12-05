@@ -98,6 +98,8 @@ mod tests {
                         resets_at: NOW + 352_800,
                     }),
                     confirmed: true,
+                    read_at: None,
+                    failing: None,
                 },
                 Row {
                     name: "spare".to_owned(),
@@ -105,6 +107,8 @@ mod tests {
                     five_hour: None,
                     seven_day: None,
                     confirmed: true,
+                    read_at: None,
+                    failing: None,
                 },
             ],
             active: Some("work".to_owned()),

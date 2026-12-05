@@ -20,6 +20,9 @@ use crate::error::Error;
 /// How long one request may take, in seconds.
 const MAX_SECONDS: u32 = 15;
 
+/// The `User-Agent` of every request: `cc-shift` and its version.
+pub const USER_AGENT: &str = concat!("cc-shift/", env!("CARGO_PKG_VERSION"));
+
 /// One HTTP request.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Request {
@@ -43,12 +46,15 @@ impl std::fmt::Debug for Request {
 }
 
 /// The status and body of a response.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Response {
     /// The HTTP status code.
     pub status: u16,
     /// The response body.
     pub body: Vec<u8>,
+    /// The seconds the `retry-after` header asks to wait, when it holds a
+    /// number of seconds.
+    pub retry_after: Option<i64>,
 }
 
 /// Sends HTTP requests.
@@ -131,8 +137,8 @@ impl Http for Curl {
     }
 }
 
-/// Returns the curl config for a request. The status code is written after
-/// the body on a line of its own.
+/// Returns the curl config for a request. The `retry-after` header and the
+/// status code are written after the body, each on a line of its own.
 #[must_use]
 pub fn config(request: &Request) -> String {
     let mut lines = vec![
@@ -141,7 +147,11 @@ pub fn config(request: &Request) -> String {
         format!("max-time = {MAX_SECONDS}"),
         format!("request = {}", quoted(request.method)),
         format!("url = {}", quoted(&request.url)),
-        format!("write-out = {}", quoted("\n%{http_code}")),
+        format!("user-agent = {}", quoted(USER_AGENT)),
+        format!(
+            "write-out = {}",
+            quoted("\n%header{retry-after}\n%{http_code}")
+        ),
     ];
     lines.extend(
         request
@@ -175,7 +185,11 @@ fn quoted(value: &str) -> String {
     out
 }
 
-/// Splits curl's output into the body and the status code on its last line.
+/// Splits curl's output into the body, the `retry-after` line and the status
+/// code on the last line.
+///
+/// A `retry-after` that is not a number of seconds, such as an HTTP date or
+/// nothing from a curl older than 7.84 without `%header`, is left out.
 fn split_status(mut output: Vec<u8>) -> Option<Response> {
     let at = output.iter().rposition(|b| *b == b'\n')?;
     let status = std::str::from_utf8(output.get(at + 1..)?)
@@ -184,9 +198,18 @@ fn split_status(mut output: Vec<u8>) -> Option<Response> {
         .parse()
         .ok()?;
     output.truncate(at);
+    let header_at = output.iter().rposition(|b| *b == b'\n')?;
+    // NOTE: RFC 9110 section 10.2.3 also allows an HTTP date; only seconds
+    // are used, and anything else is legitimately absent.
+    let retry_after = std::str::from_utf8(output.get(header_at + 1..)?)
+        .ok()
+        .and_then(|text| text.trim().parse::<i64>().ok())
+        .filter(|seconds| *seconds >= 0);
+    output.truncate(header_at);
     Some(Response {
         status,
         body: output,
+        retry_after,
     })
 }
 
@@ -205,18 +228,54 @@ mod tests {
         assert_eq!(
             config(&request),
             "silent\nshow-error\nmax-time = 15\nrequest = \"POST\"\n\
-             url = \"https://example.org/token\"\nwrite-out = \"\\n%{http_code}\"\n\
+             url = \"https://example.org/token\"\n\
+             user-agent = \"cc-shift/"
+                .to_owned()
+                + env!("CARGO_PKG_VERSION")
+                + "\"\nwrite-out = \"\\n%header{retry-after}\\n%{http_code}\"\n\
              header = \"Content-Type: application/json\"\n\
              data-raw = \"{\\\"a\\\":\\\"b\\\\c\\\"}\"\n"
         );
     }
 
     #[test]
-    fn the_status_is_split_from_the_body() {
-        let response = split_status(b"{\"ok\":true}\n200".to_vec());
+    fn every_request_names_cc_shift_and_its_version() {
         assert_eq!(
-            response.map(|r| (r.status, r.body)),
-            Some((200, b"{\"ok\":true}".to_vec()))
+            super::USER_AGENT,
+            format!("cc-shift/{}", env!("CARGO_PKG_VERSION"))
+        );
+    }
+
+    #[test]
+    fn the_status_is_split_from_the_body() {
+        let response = split_status(b"{\"ok\":true}\n\n200".to_vec());
+        assert_eq!(
+            response.map(|r| (r.status, r.body, r.retry_after)),
+            Some((200, b"{\"ok\":true}".to_vec(), None))
+        );
+    }
+
+    #[test]
+    fn retry_after_in_seconds_is_read() {
+        let response = split_status(b"{}\n120\n429".to_vec());
+        assert_eq!(
+            response.map(|r| (r.status, r.body, r.retry_after)),
+            Some((429, b"{}".to_vec(), Some(120)))
+        );
+    }
+
+    #[test]
+    fn retry_after_as_a_date_is_left_out() {
+        let response = split_status(b"{}\nWed, 21 Oct 2026 07:28:00 GMT\n429".to_vec());
+        assert_eq!(response.and_then(|r| r.retry_after), None);
+    }
+
+    #[test]
+    fn a_body_with_line_breaks_stays_whole() {
+        let response = split_status(b"line one\nline two\n\n200".to_vec());
+        assert_eq!(
+            response.map(|r| r.body),
+            Some(b"line one\nline two".to_vec())
         );
     }
 

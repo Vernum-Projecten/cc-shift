@@ -39,6 +39,17 @@ struct Account {
     five_hour: Option<WindowJson>,
     seven_day: Option<WindowJson>,
     confirmed: bool,
+    read_at: Option<String>,
+    failing: Option<FailingJson>,
+}
+
+/// The last refresh or usage read of an account failed.
+#[derive(Debug, Serialize)]
+struct FailingJson {
+    since: String,
+    attempts: u32,
+    status: Option<u16>,
+    retry_at: String,
 }
 
 /// One usage window.
@@ -82,6 +93,13 @@ pub fn json(view: &Overview, now: i64) -> String {
                     five_hour: row.five_hour.map(|w| window(w, now)),
                     seven_day: row.seven_day.map(|w| window(w, now)),
                     confirmed: row.confirmed,
+                    read_at: row.read_at.map(rfc3339),
+                    failing: row.failing.map(|f| FailingJson {
+                        since: rfc3339(f.since),
+                        attempts: f.attempts,
+                        status: f.status,
+                        retry_at: rfc3339(f.retry_at),
+                    }),
                 }
             })
             .collect(),
@@ -108,6 +126,7 @@ fn rfc3339(seconds: i64) -> String {
 #[expect(clippy::panic_in_result_fn, reason = "test assertions")]
 mod tests {
     use super::json;
+    use crate::store::state::Failing;
     use crate::usage::Thresholds;
     use crate::usage::Window;
     use crate::usage::overview::{Overview, Row, Status};
@@ -128,6 +147,8 @@ mod tests {
                     }),
                     seven_day: None,
                     confirmed: true,
+                    read_at: Some(NOW - 60),
+                    failing: None,
                 },
                 Row {
                     name: "old".to_owned(),
@@ -135,6 +156,13 @@ mod tests {
                     five_hour: None,
                     seven_day: None,
                     confirmed: false,
+                    read_at: None,
+                    failing: Some(Failing {
+                        since: NOW - 3600,
+                        attempts: 3,
+                        status: Some(429),
+                        retry_at: NOW + 1200,
+                    }),
                 },
             ],
             active: Some("work".to_owned()),
@@ -164,7 +192,9 @@ mod tests {
                             "seconds_left": 3600
                         },
                         "seven_day": null,
-                        "confirmed": true
+                        "confirmed": true,
+                        "read_at": "2027-01-15T07:59:00Z",
+                        "failing": null
                     },
                     {
                         "name": "old",
@@ -173,7 +203,14 @@ mod tests {
                         "reason": null,
                         "five_hour": null,
                         "seven_day": null,
-                        "confirmed": false
+                        "confirmed": false,
+                        "read_at": null,
+                        "failing": {
+                            "since": "2027-01-15T07:00:00Z",
+                            "attempts": 3,
+                            "status": 429,
+                            "retry_at": "2027-01-15T08:20:00Z"
+                        }
                     }
                 ]
             })

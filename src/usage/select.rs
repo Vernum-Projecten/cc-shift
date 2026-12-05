@@ -36,8 +36,9 @@ pub enum Choice<'a> {
 /// 3. then the one whose 7-day window resets soonest;
 /// 4. then the name, so the choice is the same every run.
 ///
-/// Accounts with unknown usage are chosen, by name, only when no account
-/// with known usage is available.
+/// Accounts with unknown usage, and accounts whose last refresh or read
+/// failed and whose numbers do not show them full, are chosen by name only
+/// when no account with current numbers is available.
 #[must_use]
 pub fn next<'a>(accounts: &'a [Account], leaving: Option<&str>, now: i64) -> Choice<'a> {
     let candidates = || {
@@ -46,13 +47,13 @@ pub fn next<'a>(accounts: &'a [Account], leaving: Option<&str>, now: i64) -> Cho
             .filter(move |a| a.logged_in && Some(a.name.as_str()) != leaving)
     };
     let known_best = candidates()
-        .filter(|a| a.full_at(now) == Some(false))
+        .filter(|a| current(a, now))
         .min_by(|a, b| rank(a, b, now));
     if let Some(account) = known_best {
         return Choice::Account(account);
     }
     let unknown_first = candidates()
-        .filter(|a| matches!(a.usage, Usage::Unknown(_)))
+        .filter(|a| doubtful(a, now))
         .min_by(|a, b| a.name.cmp(&b.name));
     if let Some(account) = unknown_first {
         return Choice::Account(account);
@@ -65,22 +66,37 @@ pub fn next<'a>(accounts: &'a [Account], leaving: Option<&str>, now: i64) -> Cho
 }
 
 /// Returns the available accounts in the order the rule uses them: the
-/// accounts with known usage by [`next`]'s ranking, then the unknown ones by
-/// name.
+/// accounts with current numbers by [`next`]'s ranking, then the unknown and
+/// failing ones by name.
 #[must_use]
 pub fn in_order(accounts: &[Account], now: i64) -> Vec<&Account> {
     let mut known: Vec<&Account> = accounts
         .iter()
-        .filter(|a| a.logged_in && a.full_at(now) == Some(false))
+        .filter(|a| a.logged_in && current(a, now))
         .collect();
     known.sort_by(|a, b| rank(a, b, now));
     let mut unknown: Vec<&Account> = accounts
         .iter()
-        .filter(|a| a.logged_in && matches!(a.usage, Usage::Unknown(_)))
+        .filter(|a| a.logged_in && doubtful(a, now))
         .collect();
     unknown.sort_by(|a, b| a.name.cmp(&b.name));
     known.extend(unknown);
     known
+}
+
+/// Returns whether an account has current numbers that show room at `now`.
+fn current(account: &Account, now: i64) -> bool {
+    !account.failing && account.full_at(now) == Some(false)
+}
+
+/// Returns whether an account may have room while its numbers cannot be
+/// trusted: they are unknown, or its last refresh or read failed and they do
+/// not show it full.
+fn doubtful(account: &Account, now: i64) -> bool {
+    match account.full_at(now) {
+        None => true,
+        Some(full) => account.failing && !full,
+    }
 }
 
 /// Orders two available accounts: a week about to end first, then the one
@@ -142,7 +158,7 @@ pub fn full_until(account: &Account, now: i64) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, next, seven_day, week_ending};
+    use super::{Choice, in_order, next, seven_day, week_ending};
     use crate::usage::Thresholds;
     use crate::usage::{Account, Usage, Window};
     use proptest::prelude::{Strategy, any, prop, prop_assert, prop_assert_eq, proptest};
@@ -164,6 +180,7 @@ mod tests {
         Account {
             name: name.to_owned(),
             logged_in: true,
+            failing: false,
             usage: Usage::Known {
                 five_hour: five,
                 seven_day: seven,
@@ -176,6 +193,7 @@ mod tests {
         Account {
             name: name.to_owned(),
             logged_in: true,
+            failing: false,
             usage: Usage::Unknown("no source".to_owned()),
             thresholds: Thresholds::default(),
         }
@@ -279,7 +297,7 @@ mod tests {
             account("b", window(95.0, 100), None),
             account("c", None, window(99.0, 1000)),
         ];
-        let available: Vec<&str> = super::in_order(&accounts, NOW)
+        let available: Vec<&str> = in_order(&accounts, NOW)
             .iter()
             .map(|a| a.name.as_str())
             .collect();
@@ -340,6 +358,56 @@ mod tests {
         out.logged_in = false;
         let accounts = [out, account("b", window(50.0, 100), None)];
         assert_eq!(chosen(&next(&accounts, None, NOW)), Some("b"));
+    }
+
+    fn failing(account: Account) -> Account {
+        Account {
+            failing: true,
+            ..account
+        }
+    }
+
+    #[test]
+    fn a_failing_account_comes_after_every_current_one() {
+        let accounts = [
+            failing(account("a", None, None)),
+            account("b", window(90.0, 100), window(90.0, 1000)),
+        ];
+        assert_eq!(chosen(&next(&accounts, None, NOW)), Some("b"));
+    }
+
+    #[test]
+    fn a_failing_account_is_chosen_when_nothing_current_is_free() {
+        let accounts = [
+            failing(account("b", None, None)),
+            account("c", window(99.0, 100), None),
+        ];
+        assert_eq!(chosen(&next(&accounts, None, NOW)), Some("b"));
+    }
+
+    #[test]
+    fn a_failing_account_that_shows_full_is_not_chosen() {
+        let accounts = [failing(account("a", window(99.0, 100), None)), unknown("b")];
+        assert_eq!(chosen(&next(&accounts, None, NOW)), Some("b"));
+        let order: Vec<&str> = in_order(&accounts, NOW)
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect();
+        assert_eq!(order, ["b"]);
+    }
+
+    #[test]
+    fn failing_and_unknown_accounts_are_ordered_by_name() {
+        let accounts = [
+            unknown("c"),
+            failing(account("a", None, None)),
+            account("b", None, None),
+        ];
+        let order: Vec<&str> = in_order(&accounts, NOW)
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect();
+        assert_eq!(order, ["b", "a", "c"]);
     }
 
     #[test]
