@@ -68,6 +68,8 @@ const ATTENTION_AFTER: i64 = 24 * 60 * 60;
 
 /// Returns a line for each account that needs the user: a logged-out one,
 /// and one whose refresh or read has failed for [`ATTENTION_AFTER`] or more.
+/// The active account is left out: Claude Code keeps its login, and only
+/// its usage read can fail.
 fn attention(view: &Overview, now: i64) -> Vec<String> {
     view.rows
         .iter()
@@ -75,6 +77,9 @@ fn attention(view: &Overview, now: i64) -> Vec<String> {
             let name = &row.name;
             if row.status == Status::LoggedOut {
                 return Some(format!("{name} is logged out: run cc-shift login {name}"));
+            }
+            if row.status == Status::Active {
+                return None;
             }
             let failing = row.failing.filter(|f| now - f.since >= ATTENTION_AFTER)?;
             Some(format!(
@@ -135,8 +140,13 @@ fn state(row: &Row, now: i64, paint: Paint) -> String {
         let why = failing
             .status
             .map_or_else(|| "no answer".to_owned(), |s| format!("status {s}"));
+        let what = if row.status == Status::Active {
+            "usage read failing"
+        } else {
+            "failing"
+        };
         text.push_str(&paint.yellow(&format!(
-            " · failing ({why}) · retry in {}",
+            " · {what} ({why}) · retry in {}",
             time_left((failing.retry_at - now).max(0))
         )));
     }
@@ -300,6 +310,48 @@ mod tests {
              \x20 fresh    not started              not started              next\n\
              \x20 old      not started              ███░░░░░░░  32%  16h29m  ready · read 6d1h ago · failing (status 429) · retry in 4m\n\
              \x20 silent   not started              not started              ready · failing (no answer) · retry in 4m\n"
+        );
+    }
+
+    #[test]
+    fn the_active_account_shows_a_failed_usage_read_and_no_attention_line() {
+        let failing = Failing {
+            since: NOW - 2 * 86_400,
+            attempts: 40,
+            status: Some(429),
+            retry_at: NOW + 180,
+        };
+        let active = Row {
+            read_at: Some(NOW - 30),
+            failing: Some(failing),
+            ..row(
+                "work",
+                Status::Active,
+                window(39.0, 13_680),
+                window(40.0, 133_200),
+            )
+        };
+        let parked = Row {
+            read_at: Some(NOW - 600),
+            failing: Some(failing),
+            ..row("spare", Status::Ready, None, window(10.0, 400_000))
+        };
+        let view = Overview {
+            rows: vec![active, parked],
+            active: Some("work".to_owned()),
+            next: Some("spare".to_owned()),
+            free: 2,
+            first_free: None,
+            thresholds: Thresholds::default(),
+        };
+        assert_eq!(
+            table(&view, NOW, Paint::new(false)),
+            "cc-shift · 2 accounts · 2 free now · active work · next spare\n\
+             ! spare has failed to refresh for 2d0h: run cc-shift login spare\n\
+             \n\
+             \x20 ACCOUNT  5-HOUR                   7-DAY                    STATE\n\
+             ▶ work     ████░░░░░░  39%  3h48m   ████░░░░░░  40%  1d13h   active · usage read failing (status 429) · retry in 3m\n\
+             \x20 spare    not started              █░░░░░░░░░  10%  4d15h   ready · failing (status 429) · retry in 3m\n"
         );
     }
 }
