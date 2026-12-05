@@ -65,11 +65,13 @@ const fn flat(model: &'static str, standard: Price) -> ModelPrice {
 }
 
 // NOTE: <https://platform.claude.com/docs/en/about-claude/pricing>, "Model
-// pricing", read 2026-10-15; scripts/checks/api-prices.sh compares the page
+// pricing", read 2026-12-05; scripts/checks/api-prices.sh compares the page
 // with the snapshot this table is tested against.
 /// The price table, in cents per million tokens: input, 5-minute cache
 /// write, 1-hour cache write, cache read, output.
-pub const PRICES: [ModelPrice; 16] = [
+pub const PRICES: [ModelPrice; 18] = [
+    flat("claude-fable-5-2", cents(800, 1000, 1600, 20, 4000)),
+    flat("claude-mythos-5-2", cents(800, 1000, 1600, 20, 4000)),
     flat("claude-fable-5-1", cents(1000, 1250, 2000, 25, 5000)),
     flat("claude-mythos-5-1", cents(1000, 1250, 2000, 25, 5000)),
     flat("claude-fable-5", cents(1000, 1250, 2000, 100, 5000)),
