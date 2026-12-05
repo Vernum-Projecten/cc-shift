@@ -9,6 +9,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-05
+
 ### Fixed
 
 - `cc-shift status` no longer calls the active account failing when
@@ -351,7 +353,8 @@ Claude accounts on macOS on its own, before a usage limit is hit.
 - A token is never a command-line argument: Keychain writes and HTTP
   requests receive it on stdin.
 
-[Unreleased]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.3...v0.1.4
