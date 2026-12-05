@@ -34,6 +34,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `failing` (#140).
 - `cc-shift add <name>` clears the wait after failed refreshes of that
   account, so its new login is tried at once (#140).
+- `cc-shift stats --cost` knows the prices of Claude Fable 5.2 and Claude
+  Mythos 5.2 ($8 input, $40 output per million tokens), from Anthropic's
+  pricing page of 2026-12-05 (#130).
 
 ## [0.1.5] - 2026-10-27
 
