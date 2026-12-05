@@ -6,7 +6,7 @@
 
 use std::io::{IsTerminal, Write};
 
-use crate::anthropic::parked::Report;
+use crate::anthropic::parked::Run;
 use crate::command::{refresh, report, unix_now};
 use crate::error::Error;
 use crate::render::{self, Paint, table};
@@ -32,7 +32,7 @@ pub fn run(json: bool) -> Result<(), Error> {
     }
     // NOTE: no specification governs this: our own design. A refresh that
     // fails leaves the last numbers, which the table still shows.
-    let _refreshed: Result<(Vec<Report>, Option<String>), Error> = refresh::refresh_and_switch();
+    let _refreshed: Result<(Run, Option<String>), Error> = refresh::refresh_and_switch();
     let state = StateFile::in_root(&root).read()?;
     let now = unix_now();
     let view = overview(&profiles, &state, now);

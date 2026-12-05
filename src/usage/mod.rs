@@ -88,6 +88,9 @@ pub struct Account {
     pub name: String,
     /// Whether the account has a working login.
     pub logged_in: bool,
+    /// Whether its last refresh or usage read failed, so its numbers may be
+    /// old.
+    pub failing: bool,
     /// The account's usage as last read.
     pub usage: Usage,
     /// The percentages at which its windows count as full.
@@ -163,8 +166,9 @@ impl Thresholds {
 
 /// Builds the selection view of every profile from the recorded state.
 ///
-/// A profile with no usage read yet is unknown, and a profile whose refresh
-/// was refused is logged out.
+/// A profile with no usage read yet is unknown, a profile whose refresh was
+/// refused is logged out, and a profile whose last refresh or read failed is
+/// failing.
 #[must_use]
 pub fn accounts(profiles: &[String], state: &State) -> Vec<Account> {
     profiles
@@ -172,6 +176,7 @@ pub fn accounts(profiles: &[String], state: &State) -> Vec<Account> {
         .map(|name| Account {
             name: name.clone(),
             logged_in: !state.logged_out.contains(name),
+            failing: state.failing.contains_key(name),
             usage: state
                 .usage
                 .get(name)

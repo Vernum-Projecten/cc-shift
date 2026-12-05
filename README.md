@@ -267,13 +267,15 @@ Claude Code itself runs `cc-shift statusline` after every reply and `cc-shift ho
       "reason": null,
       "five_hour": { "used_percent": 23.0, "resets_at": "2026-10-15T18:00:00Z", "seconds_left": 15720 },
       "seven_day": { "used_percent": 67.0, "resets_at": "2026-10-19T16:00:00Z", "seconds_left": 352800 },
-      "confirmed": true
+      "confirmed": true,
+      "read_at": "2026-10-15T13:37:00Z",
+      "failing": null
     }
   ]
 }
 ```
 
-`state` is one of `active`, `next`, `ready`, `full`, `week_full`, `logged_out` and `unknown`; `free_at` is set for `full` and `week_full`, and `reason` for `unknown`. A window that has not started is `null`. A change to this shape is a changelog entry.
+`state` is one of `active`, `next`, `ready`, `full`, `week_full`, `logged_out` and `unknown`; `free_at` is set for `full` and `week_full`, and `reason` for `unknown`. `read_at` is when the numbers were read. `failing` is set when the last refresh or usage read failed: `since`, `attempts`, the HTTP `status` (`null` when no answer came, and for a refused login, which `state` shows as `logged_out`) and `retry_at`, when `cc-shift` tries again. A window that has not started is `null`. A change to this shape is a changelog entry.
 
 ## Token statistics
 
@@ -344,7 +346,7 @@ cc-shift history · last 24 hours
 - A login is moved, never copied: a refresh token works once, so each login has exactly one live copy at any time.
 - HTTP requests get a token on stdin, so `ps` cannot show it. A Keychain write passes the login on stdin too, except on macOS when the login is longer than one `security -i` line (about 2,000 bytes); then it goes on the command line of `security`, which is what Claude Code itself does. On Linux and Windows a login is written to a new file that replaces the old one in one step.
 - `cc-shift` refreshes only the parked logins. Claude Code refreshes the active one, and a switch holds Claude Code's own refresh lock so the two never overlap.
-- The refresh and usage requests are the ones Claude Code itself makes. Anthropic does not document them, so a Claude Code update can change them; `cc-shift` then shows that account's usage as unknown instead of failing.
+- The refresh and usage requests are the ones Claude Code itself makes, sent as `cc-shift/<version>`. After a failure an account waits before it is asked again, so a server that answers 429 is not asked again and again. Anthropic does not document them, so a Claude Code update can change them; `cc-shift` then shows that account's usage as unknown instead of failing.
 
 Report a vulnerability as described in [SECURITY.md](https://github.com/Vernum-Projecten/cc-shift/blob/main/SECURITY.md).
 
@@ -374,6 +376,8 @@ cargo uninstall cc-shift   # or delete the binary from ~/.local/bin
 **An account shows `logged out`.** Its login was revoked or expired. Run `cc-shift add <name>` and `/login` again.
 
 **An account shows `unknown`.** Its usage has not been read yet, or the usage request failed. `cc-shift refresh` reads it now.
+
+**An account shows `failing`.** Anthropic did not answer its last refresh or usage read, or answered with an error such as 429 (too many requests). `cc-shift` keeps its last numbers and shows how old they are, chooses it only after every account with current numbers, and tries again at the time shown, waiting longer after each failure (up to 6 hours). If it keeps failing for days, `cc-shift add <name>` and `/login` give it a new login and clear the wait.
 
 **What happens when every account is full?** `cc-shift` stays on the current account, and `cc-shift status` shows which account frees up first and when.
 

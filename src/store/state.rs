@@ -39,6 +39,9 @@ pub struct State {
     pub all_full_since: Option<i64>,
     /// Accounts whose refresh Anthropic refused; they need `/login` again.
     pub logged_out: BTreeSet<String>,
+    /// Accounts whose last refresh or usage read failed for another reason,
+    /// such as status 429, and when to try them again.
+    pub failing: BTreeMap<String, Failing>,
     /// The percentages at which the windows count as full.
     pub thresholds: Thresholds,
     /// The setting of the early start, which older versions wrote; it is
@@ -61,6 +64,21 @@ pub struct Recorded {
     /// usage endpoint. Only such a reading proves which account a set of
     /// reset times belongs to.
     pub confirmed: bool,
+}
+
+/// A refresh or usage read of one account that keeps failing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Failing {
+    /// When the first failure in a row happened, in Unix seconds.
+    pub since: i64,
+    /// How many failures in a row there were.
+    pub attempts: u32,
+    /// The HTTP status of the last failure; `None` when no response came or
+    /// the login was refused, which the logged-out accounts record.
+    pub status: Option<u16>,
+    /// When the account may be asked again, in Unix seconds.
+    pub retry_at: i64,
 }
 
 /// A switch in progress, saved before each step so the next run can finish

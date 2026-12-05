@@ -9,6 +9,32 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Parked logins are refreshed again. Anthropic's token endpoint answered
+  every refresh with 429 because the request named itself `curl`, so parked
+  accounts aged until they needed `/login` about once a week. Every request
+  now sends `User-Agent: cc-shift/<version>` (#140).
+- A failed refresh or usage read is no longer retried every 30 seconds. The
+  account waits 5 minutes after the first failure, twice as long after each
+  further one (up to 6 hours), and at least as long as a 429's
+  `retry-after` (#140).
+- `cc-shift status` shows how old an account's numbers are when they are an
+  hour old or more, and that its refresh or read is failing with the status
+  and when it is tried again. Such an account is chosen only after every
+  account with current numbers (#140).
+- `cc-shift refresh` says so when another refresh is running, instead of
+  printing nothing (#140).
+
+### Changed
+
+- A parked account's usage is read every 30 minutes instead of every 5, and
+  its login is refreshed only when that read is due (#140).
+- `cc-shift status --json` has two new fields per account: `read_at` and
+  `failing` (#140).
+- `cc-shift add <name>` clears the wait after failed refreshes of that
+  account, so its new login is tried at once (#140).
+
 ## [0.1.5] - 2026-10-27
 
 ### Fixed

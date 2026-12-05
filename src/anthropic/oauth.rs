@@ -133,7 +133,7 @@ impl Stored {
 /// # Errors
 ///
 /// Returns [`Error::LoggedOut`] for a refused refresh (status 400 or 401),
-/// [`Error::Http`] for another status, and [`Error::Format`] for a body in
+/// [`Error::Status`] for another status, and [`Error::Format`] for a body in
 /// another form.
 pub fn apply_refresh(
     name: &str,
@@ -145,9 +145,11 @@ pub fn apply_refresh(
         200 => {}
         400 | 401 => return Err(Error::LoggedOut(name.to_owned())),
         other => {
-            return Err(Error::Http(format!(
-                "refreshing '{name}' answered with status {other}"
-            )));
+            return Err(Error::Status {
+                what: format!("refreshing '{name}'"),
+                status: other,
+                retry_after: response.retry_after,
+            });
         }
     }
     let body = parse(&response.body, "a token response")?;
@@ -195,16 +197,18 @@ pub fn apply_refresh(
 ///
 /// # Errors
 ///
-/// Returns [`Error::LoggedOut`] for status 401, [`Error::Http`] for another
+/// Returns [`Error::LoggedOut`] for status 401, [`Error::Status`] for another
 /// status other than 200, and [`Error::Format`] for a body in another form.
 pub fn parse_usage(name: &str, response: &Response, now: i64) -> Result<Recorded, Error> {
     match response.status {
         200 => {}
         401 => return Err(Error::LoggedOut(name.to_owned())),
         other => {
-            return Err(Error::Http(format!(
-                "the usage of '{name}' answered with status {other}"
-            )));
+            return Err(Error::Status {
+                what: format!("the usage of '{name}'"),
+                status: other,
+                retry_after: response.retry_after,
+            });
         }
     }
     let body = parse(&response.body, "a usage response")?;
@@ -278,6 +282,7 @@ mod tests {
         Response {
             status: 200,
             body: body.to_string().into_bytes(),
+            retry_after: None,
         }
     }
 
@@ -348,6 +353,7 @@ mod tests {
             let response = Response {
                 status,
                 body: br#"{"error":"invalid_grant"}"#.to_vec(),
+                retry_after: None,
             };
             assert!(
                 matches!(
@@ -364,10 +370,32 @@ mod tests {
         let response = Response {
             status: 503,
             body: Vec::new(),
+            retry_after: None,
         };
         assert!(matches!(
             apply_refresh("a", &login(0), &response, NOW),
-            Err(Error::Http(_))
+            Err(Error::Status { status: 503, .. })
+        ));
+    }
+
+    #[test]
+    fn a_rate_limited_reply_carries_its_retry_after() {
+        let response = Response {
+            status: 429,
+            body: Vec::new(),
+            retry_after: Some(90),
+        };
+        assert!(matches!(
+            apply_refresh("a", &login(0), &response, NOW),
+            Err(Error::Status {
+                status: 429,
+                retry_after: Some(90),
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse_usage("a", &response, NOW),
+            Err(Error::Status { status: 429, .. })
         ));
     }
 

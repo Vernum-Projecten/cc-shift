@@ -14,6 +14,7 @@
 
 use std::fs::File;
 
+use crate::anthropic::backoff::note_failure;
 use crate::anthropic::http::Http;
 use crate::anthropic::oauth::{self, Stored};
 use crate::error::Error;
@@ -23,7 +24,10 @@ use crate::store::profile::ProfilesRoot;
 use crate::store::state::{State, StateFile};
 
 /// A parked account's usage is read again when it is older than this.
-pub const STALE_SECONDS: i64 = 5 * 60;
+///
+/// Nothing on this machine spends a parked account, so its numbers change
+/// only when one of its windows resets, which `cc-shift` already knows.
+pub const STALE_SECONDS: i64 = 30 * 60;
 
 /// The active account's usage is read again when it is older than this.
 ///
@@ -32,7 +36,7 @@ pub const STALE_SECONDS: i64 = 5 * 60;
 /// the account fill up.
 pub const ACTIVE_STALE_SECONDS: i64 = 60;
 
-/// What happened to one parked account.
+/// What happened to one account.
 #[derive(Debug)]
 pub struct Report {
     /// The profile name.
@@ -40,16 +44,31 @@ pub struct Report {
     /// Whether its login was refreshed.
     pub refreshed: bool,
     /// The outcome of reading its usage; `Ok(false)` when it was fresh
-    /// enough to skip.
+    /// enough to skip or is waiting after failures.
     pub usage: Result<bool, Error>,
+    /// When the account is asked again, while it waits after failures.
+    pub waiting_until: Option<i64>,
 }
 
-/// Refreshes every parked login that is close to expiry and reads the usage
-/// of every account whose numbers are stale or unconfirmed, the active one
-/// included: its access token is read, never refreshed.
+/// What a run did.
+#[derive(Debug)]
+pub enum Run {
+    /// The run went through every account.
+    Done(Vec<Report>),
+    /// Another run was busy, so this one did nothing.
+    Busy,
+}
+
+/// Refreshes the parked logins that need it and reads every stale usage.
 ///
-/// Only one run happens at a time: a run that finds another one busy
-/// returns no reports.
+/// A parked login is refreshed when its usage is due to be read and its
+/// access token is close to expiry. The usage of every account whose numbers
+/// are stale or unconfirmed is read, the active one included: its access
+/// token is read, never refreshed.
+///
+/// An account whose refresh or read failed waits before it is asked again
+/// (see [`crate::anthropic::backoff`]); a refused login waits as well, until
+/// `cc-shift add` clears the wait.
 ///
 /// # Errors
 ///
@@ -61,45 +80,64 @@ pub fn refresh_all(
     file: &StateFile,
     root: &ProfilesRoot,
     now: i64,
-) -> Result<Vec<Report>, Error> {
+) -> Result<Run, Error> {
     let Some(_running) = single_run(root)? else {
-        return Ok(Vec::new());
+        return Ok(Run::Busy);
     };
     let mut reports = Vec::new();
     for name in root.list()? {
-        let refreshed = match refresh_if_due(logins, http, file, root, &name, now) {
-            Ok(refreshed) => refreshed,
-            Err(error) => {
-                reports.push(Report {
-                    name,
-                    refreshed: false,
-                    usage: Err(error),
-                });
-                continue;
-            }
+        let retry_at = file
+            .read()?
+            .failing
+            .get(&name)
+            .map(|f| f.retry_at)
+            .filter(|at| *at > now);
+        if let Some(at) = retry_at {
+            reports.push(Report {
+                name,
+                refreshed: false,
+                usage: Ok(false),
+                waiting_until: Some(at),
+            });
+            continue;
+        }
+        let (refreshed, usage) = match refresh_if_due(logins, http, file, root, &name, now) {
+            Ok(refreshed) => (
+                refreshed,
+                read_usage_if_stale(logins, http, file, root, &name, now),
+            ),
+            Err(error) => (false, Err(error)),
         };
-        let usage = read_usage_if_stale(logins, http, file, root, &name, now);
+        let waiting_until = match &usage {
+            Ok(_) => {
+                file.update(|s| s.failing.remove(&name))?;
+                None
+            }
+            Err(error) => Some(note_failure(file, &name, error, now)?),
+        };
         reports.push(Report {
             name,
             refreshed,
             usage,
+            waiting_until,
         });
     }
-    Ok(reports)
+    Ok(Run::Done(reports))
 }
 
 /// Returns whether any account's usage is stale or not yet confirmed with
-/// its own token, so the status line knows to start a run.
+/// its own token, and is not waiting after failures, so the status line
+/// knows to start a run.
 ///
 /// # Errors
 ///
 /// Returns the error of the profiles root or the state file.
 pub fn any_stale(file: &StateFile, root: &ProfilesRoot, now: i64) -> Result<bool, Error> {
     let state = file.read()?;
-    Ok(root
-        .list()?
-        .iter()
-        .any(|name| !state.logged_out.contains(name) && !fresh(&state, name, now)))
+    Ok(root.list()?.iter().any(|name| {
+        let waiting = state.failing.get(name).is_some_and(|f| f.retry_at > now);
+        !waiting && !state.logged_out.contains(name) && !fresh(&state, name, now)
+    }))
 }
 
 /// Returns whether `name` has a confirmed reading young enough to skip
@@ -118,8 +156,9 @@ fn fresh(state: &State, name: &str, now: i64) -> bool {
         .is_some_and(|at| now - at < limit)
 }
 
-/// Refreshes a parked login when its access token is close to expiry, with
-/// the lock held for the whole request. Returns whether it refreshed.
+/// Refreshes a parked login when its usage is due to be read and its access
+/// token is close to expiry, with the lock held for the whole request.
+/// Returns whether it refreshed.
 fn refresh_if_due(
     logins: &impl Logins,
     http: &impl Http,
@@ -131,6 +170,9 @@ fn refresh_if_due(
     let locked = file.lock()?;
     let mut state = locked.load()?;
     if state.active.as_deref() == Some(name) || state.pending.is_some() {
+        return Ok(false);
+    }
+    if fresh(&state, name, now) {
         return Ok(false);
     }
     let slot = Slot::Parked(name.to_owned());
@@ -262,7 +304,10 @@ fn state_error(path: &std::path::Path, source: std::io::Error) -> Error {
 #[cfg(test)]
 #[expect(clippy::panic_in_result_fn, reason = "test assertions")]
 mod tests {
-    use super::{ACTIVE_STALE_SECONDS, STALE_SECONDS, any_stale, refresh_all};
+    use super::{
+        ACTIVE_STALE_SECONDS, Report, Run, STALE_SECONDS, any_stale, refresh_all, single_run,
+    };
+    use crate::anthropic::backoff::FIRST_BACKOFF_SECONDS;
     use crate::anthropic::http::{Http, Request, Response};
     use crate::error::Error;
     use crate::login::{Login, Logins, Slot};
@@ -316,6 +361,7 @@ mod tests {
         Response {
             status,
             body: body.to_string().into_bytes(),
+            retry_after: None,
         }
     }
 
@@ -362,6 +408,32 @@ mod tests {
         Ok((home, memory, file, root))
     }
 
+    fn done(run: Run) -> Result<Vec<Report>, Box<dyn std::error::Error>> {
+        match run {
+            Run::Done(reports) => Ok(reports),
+            Run::Busy => Err("the run was busy".into()),
+        }
+    }
+
+    fn token_requests(http: &Fake) -> usize {
+        http.asked
+            .borrow()
+            .iter()
+            .filter(|u| u.contains("oauth/token"))
+            .count()
+    }
+
+    fn rate_limited(retry_after: Option<i64>) -> Fake {
+        Fake {
+            token: Response {
+                status: 429,
+                body: Vec::new(),
+                retry_after,
+            },
+            ..fake()
+        }
+    }
+
     fn parked_access(memory: &Memory) -> Result<String, Box<dyn std::error::Error>> {
         let login = memory
             .read(&Slot::Parked("b".to_owned()))?
@@ -376,7 +448,7 @@ mod tests {
     #[test]
     fn a_parked_login_close_to_expiry_is_refreshed() -> Result<(), Box<dyn std::error::Error>> {
         let (_home, memory, file, root) = world(60)?;
-        let reports = refresh_all(&memory, &fake(), &file, &root, NOW)?;
+        let reports = done(refresh_all(&memory, &fake(), &file, &root, NOW)?)?;
         let report = |name: &str| reports.iter().find(|r| r.name == name);
         assert!(report("b").is_some_and(|r| r.refreshed), "{reports:?}");
         assert!(report("a").is_some_and(|r| !r.refreshed), "{reports:?}");
@@ -485,7 +557,7 @@ mod tests {
             token: response(400, &json!({"error": "invalid_grant"})),
             ..fake()
         };
-        let reports = refresh_all(&memory, &http, &file, &root, NOW)?;
+        let reports = done(refresh_all(&memory, &http, &file, &root, NOW)?)?;
         assert!(
             matches!(
                 reports.iter().find(|r| r.name == "b").map(|r| &r.usage),
@@ -508,6 +580,147 @@ mod tests {
         refresh_all(&memory, &http, &file, &root, NOW)?;
         assert_eq!(parked_access(&memory)?, "old");
         assert!(!file.read()?.logged_out.contains("b"), "not logged out");
+        Ok(())
+    }
+
+    #[test]
+    fn a_rate_limited_refresh_waits_before_the_next_try() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let (_home, memory, file, root) = world(60)?;
+        let http = rate_limited(None);
+        let reports = done(refresh_all(&memory, &http, &file, &root, NOW)?)?;
+        let b = reports.iter().find(|r| r.name == "b").ok_or("b")?;
+        assert!(
+            matches!(b.usage, Err(Error::Status { status: 429, .. })),
+            "{reports:?}"
+        );
+        assert_eq!(b.waiting_until, Some(NOW + FIRST_BACKOFF_SECONDS));
+        let failing = file.read()?.failing.get("b").copied().ok_or("recorded")?;
+        assert_eq!(
+            (failing.since, failing.attempts, failing.status),
+            (NOW, 1, Some(429))
+        );
+        assert!(!file.read()?.logged_out.contains("b"), "not logged out");
+
+        let later = NOW + FIRST_BACKOFF_SECONDS - 1;
+        let reports = done(refresh_all(&memory, &http, &file, &root, later)?)?;
+        assert_eq!(token_requests(&http), 1, "not asked again while waiting");
+        let b = reports.iter().find(|r| r.name == "b").ok_or("b")?;
+        assert_eq!(b.waiting_until, Some(NOW + FIRST_BACKOFF_SECONDS));
+        Ok(())
+    }
+
+    #[test]
+    fn a_longer_retry_after_is_honoured() -> Result<(), Box<dyn std::error::Error>> {
+        let (_home, memory, file, root) = world(60)?;
+        refresh_all(&memory, &rate_limited(Some(3600)), &file, &root, NOW)?;
+        let failing = file.read()?.failing.get("b").copied().ok_or("recorded")?;
+        assert_eq!(failing.retry_at, NOW + 3600);
+        Ok(())
+    }
+
+    #[test]
+    fn a_retry_after_of_zero_still_waits_the_backoff() -> Result<(), Box<dyn std::error::Error>> {
+        let (_home, memory, file, root) = world(60)?;
+        refresh_all(&memory, &rate_limited(Some(0)), &file, &root, NOW)?;
+        let failing = file.read()?.failing.get("b").copied().ok_or("recorded")?;
+        assert_eq!(failing.retry_at, NOW + FIRST_BACKOFF_SECONDS);
+        Ok(())
+    }
+
+    #[test]
+    fn failures_in_a_row_double_the_wait() -> Result<(), Box<dyn std::error::Error>> {
+        let (_home, memory, file, root) = world(60)?;
+        let http = rate_limited(None);
+        refresh_all(&memory, &http, &file, &root, NOW)?;
+        let second = NOW + FIRST_BACKOFF_SECONDS;
+        refresh_all(&memory, &http, &file, &root, second)?;
+        let failing = file.read()?.failing.get("b").copied().ok_or("recorded")?;
+        assert_eq!(failing.since, NOW, "the first failure in the row");
+        assert_eq!(failing.attempts, 2);
+        assert_eq!(failing.retry_at, second + 2 * FIRST_BACKOFF_SECONDS);
+        Ok(())
+    }
+
+    #[test]
+    fn a_success_clears_the_record() -> Result<(), Box<dyn std::error::Error>> {
+        let (_home, memory, file, root) = world(60)?;
+        refresh_all(&memory, &rate_limited(None), &file, &root, NOW)?;
+        let later = NOW + FIRST_BACKOFF_SECONDS;
+        let reports = done(refresh_all(&memory, &fake(), &file, &root, later)?)?;
+        let b = reports.iter().find(|r| r.name == "b").ok_or("b")?;
+        assert!(b.refreshed && b.waiting_until.is_none(), "{reports:?}");
+        assert!(file.read()?.failing.is_empty(), "cleared");
+        Ok(())
+    }
+
+    #[test]
+    fn a_refused_login_waits_too() -> Result<(), Box<dyn std::error::Error>> {
+        let (_home, memory, file, root) = world(60)?;
+        let http = Fake {
+            token: response(400, &json!({"error": "invalid_grant"})),
+            ..fake()
+        };
+        refresh_all(&memory, &http, &file, &root, NOW)?;
+        refresh_all(&memory, &http, &file, &root, NOW + 60)?;
+        assert_eq!(token_requests(&http), 1, "the dead login is not sent again");
+        Ok(())
+    }
+
+    #[test]
+    fn a_waiting_account_does_not_start_a_run() -> Result<(), Box<dyn std::error::Error>> {
+        let (_home, memory, file, root) = world(60)?;
+        file.update(|s| {
+            s.usage.insert(
+                "a".to_owned(),
+                Recorded {
+                    read_at: Some(NOW),
+                    confirmed: true,
+                    ..Recorded::default()
+                },
+            );
+        })?;
+        refresh_all(&memory, &rate_limited(None), &file, &root, NOW)?;
+        assert!(!any_stale(&file, &root, NOW + 1)?, "b waits, a is fresh");
+        assert!(
+            any_stale(&file, &root, NOW + FIRST_BACKOFF_SECONDS)?,
+            "b is due again"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_login_is_refreshed_only_when_its_usage_is_due() -> Result<(), Box<dyn std::error::Error>> {
+        let (_home, memory, file, root) = world(60)?;
+        file.update(|s| {
+            s.usage.insert(
+                "b".to_owned(),
+                Recorded {
+                    read_at: Some(NOW - STALE_SECONDS + 60),
+                    confirmed: true,
+                    ..Recorded::default()
+                },
+            );
+        })?;
+        let http = fake();
+        refresh_all(&memory, &http, &file, &root, NOW)?;
+        assert_eq!(token_requests(&http), 0, "numbers still fresh");
+        assert_eq!(parked_access(&memory)?, "old");
+        refresh_all(&memory, &http, &file, &root, NOW + 60)?;
+        assert_eq!(token_requests(&http), 1, "due now, and the token expires");
+        Ok(())
+    }
+
+    #[test]
+    fn a_run_while_another_is_busy_says_so() -> Result<(), Box<dyn std::error::Error>> {
+        let (_home, memory, file, root) = world(60)?;
+        let _other = single_run(&root)?.ok_or("the first run gets the lock")?;
+        let http = fake();
+        assert!(matches!(
+            refresh_all(&memory, &http, &file, &root, NOW)?,
+            Run::Busy
+        ));
+        assert!(http.asked.borrow().is_empty());
         Ok(())
     }
 }

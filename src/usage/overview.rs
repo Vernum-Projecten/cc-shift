@@ -4,7 +4,7 @@
 //! One view of every account, shared by `cc-shift status`, its JSON form and
 //! the status line: each account's state, in the order `cc-shift` uses them.
 
-use crate::store::state::State;
+use crate::store::state::{Failing, State};
 use crate::usage::select;
 use crate::usage::{Account, Thresholds, Usage, Window, accounts};
 
@@ -40,6 +40,10 @@ pub struct Row {
     pub seven_day: Option<Window>,
     /// Whether the numbers were read with the account's own token.
     pub confirmed: bool,
+    /// When the numbers were read, in Unix seconds.
+    pub read_at: Option<i64>,
+    /// The last refresh or usage read failed, and when it is tried again.
+    pub failing: Option<Failing>,
 }
 
 /// Every account, in the order `cc-shift` uses them.
@@ -80,6 +84,8 @@ pub fn overview(profiles: &[String], state: &State, now: i64) -> Overview {
         five_hour: running(&account.usage, now, |u| u.0),
         seven_day: running(&account.usage, now, |u| u.1),
         confirmed: state.usage.get(&account.name).is_some_and(|r| r.confirmed),
+        read_at: state.usage.get(&account.name).and_then(|r| r.read_at),
+        failing: state.failing.get(&account.name).copied(),
     };
 
     let mut rows = Vec::new();
@@ -170,7 +176,7 @@ fn running(
 #[cfg(test)]
 mod tests {
     use super::{Status, overview};
-    use crate::store::state::{Recorded, State};
+    use crate::store::state::{Failing, Recorded, State};
     use crate::usage::Window;
 
     const NOW: i64 = 1_000_000;
@@ -243,5 +249,26 @@ mod tests {
             .first()
             .map(|r| (r.five_hour, r.seven_day.is_some()));
         assert_eq!(e, Some((None, true)));
+    }
+
+    #[test]
+    fn a_failing_account_is_not_next_and_keeps_its_numbers() {
+        let mut state = state();
+        let failing = Failing {
+            since: NOW - 600,
+            attempts: 2,
+            status: Some(429),
+            retry_at: NOW + 600,
+        };
+        state.failing.insert("e".to_owned(), failing);
+        let view = overview(&names(&["a", "b", "c", "d", "e", "f"]), &state, NOW);
+        assert_eq!(view.next.as_deref(), Some("a"));
+        let e = view.rows.iter().find(|r| r.name == "e");
+        assert_eq!(
+            e.map(|r| (&r.status, r.failing, r.read_at, r.seven_day.is_some())),
+            Some((&Status::Ready, Some(failing), Some(NOW), true))
+        );
+        let order: Vec<&str> = view.rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(order, ["c", "a", "e", "d", "b", "f"]);
     }
 }

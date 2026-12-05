@@ -5,13 +5,14 @@
 //! switches when the active account turns out to be full.
 
 use crate::anthropic::http::Curl;
-use crate::anthropic::parked::{self, Report};
+use crate::anthropic::parked::{self, Report, Run};
 use crate::command::{automatic, report, unix_now};
 use crate::error::Error;
 use crate::login::SystemLogins;
 use crate::store::profile::ProfilesRoot;
 use crate::store::state::StateFile;
 use crate::switching::auto::Trigger;
+use crate::usage::time_left;
 
 /// Runs a refresh against the real Keychain and network and says what
 /// happened per account.
@@ -20,15 +21,29 @@ use crate::switching::auto::Trigger;
 ///
 /// Returns the error of the profiles root or the state file.
 pub fn run() -> Result<(), Error> {
-    let (reports, switched) = refresh_and_switch()?;
+    let now = unix_now();
+    let (run, switched) = refresh_and_switch()?;
+    let Run::Done(reports) = run else {
+        report("another refresh is running; cc-shift status shows its results when it is done");
+        return Ok(());
+    };
     for item in reports {
-        match item.usage {
-            Ok(_) if item.refreshed => {
-                report(&format!("{}: login refreshed, usage read", item.name));
-            }
-            Ok(true) => report(&format!("{}: usage read", item.name)),
-            Ok(false) => report(&format!("{}: up to date", item.name)),
-            Err(error) => report(&format!("{}: {error}", item.name)),
+        let again = |at: i64| format!("next try in {}", time_left(at - now));
+        match (item.usage, item.waiting_until) {
+            (Ok(_), Some(at)) => report(&format!(
+                "{}: waiting after failed tries, {}",
+                item.name,
+                again(at)
+            )),
+            (Err(error), Some(at)) => report(&format!("{}: {error}; {}", item.name, again(at))),
+            (usage, None) => match usage {
+                Ok(_) if item.refreshed => {
+                    report(&format!("{}: login refreshed, usage read", item.name));
+                }
+                Ok(true) => report(&format!("{}: usage read", item.name)),
+                Ok(false) => report(&format!("{}: up to date", item.name)),
+                Err(error) => report(&format!("{}: {error}", item.name)),
+            },
         }
     }
     if let Some(name) = switched {
@@ -49,18 +64,22 @@ pub fn run() -> Result<(), Error> {
 /// Returns the error of [`refresh_parked`] or of the state file; an error of
 /// the switch itself leaves the active account as it was and is not
 /// returned.
-pub fn refresh_and_switch() -> Result<(Vec<Report>, Option<String>), Error> {
-    let reports = refresh_parked()?;
+pub fn refresh_and_switch() -> Result<(Run, Option<String>), Error> {
+    let run = refresh_parked()?;
+    let reports = match &run {
+        Run::Done(reports) => reports.as_slice(),
+        Run::Busy => &[],
+    };
     let root = ProfilesRoot::from_env()?;
     let active = StateFile::in_root(&root).read()?.active;
-    let switched = if active_was_read(&reports, active.as_deref()) {
+    let switched = if active_was_read(reports, active.as_deref()) {
         // NOTE: no specification governs this: our own design. A switch that
         // fails is tried again by the next refresh, the status line or the hook.
         automatic(Trigger::Usage).ok().flatten()
     } else {
         None
     };
-    Ok((reports, switched))
+    Ok((run, switched))
 }
 
 /// Returns whether the reports hold a new usage reading of `active`.
@@ -77,7 +96,7 @@ fn active_was_read(reports: &[Report], active: Option<&str>) -> bool {
 ///
 /// Returns the error of a missing `HOME`, the Keychain, the profiles root
 /// or the state file.
-pub fn refresh_parked() -> Result<Vec<Report>, Error> {
+pub fn refresh_parked() -> Result<Run, Error> {
     let root = ProfilesRoot::from_env()?;
     let logins = SystemLogins::for_user(&root)?;
     parked::refresh_all(
@@ -114,6 +133,7 @@ mod tests {
             name: name.to_owned(),
             refreshed: false,
             usage,
+            waiting_until: None,
         }
     }
 
@@ -131,7 +151,14 @@ mod tests {
 
     #[test]
     fn a_failed_reading_of_the_active_account_does_not_count() {
-        let reports = [report("a", Err(Error::Http("status 429".to_owned())))];
+        let reports = [report(
+            "a",
+            Err(Error::Status {
+                what: "the usage of 'a'".to_owned(),
+                status: 429,
+                retry_after: None,
+            }),
+        )];
         assert!(!active_was_read(&reports, Some("a")));
         assert!(!active_was_read(&[report("a", Ok(true))], None));
     }

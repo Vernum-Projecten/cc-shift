@@ -5,6 +5,7 @@
 //! OAuth refresh and usage calls, and keeping parked accounts ready with
 //! them.
 
+pub mod backoff;
 pub mod http;
 pub mod oauth;
 pub mod parked;
