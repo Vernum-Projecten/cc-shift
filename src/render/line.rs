@@ -10,7 +10,7 @@ use crate::usage::time_left;
 
 /// Renders the status line for the account the window really uses
 /// (`window`, else the active account), for example
-/// `work ▕██░░░░░░░░▏ 15% · 4h29m │ 7d 66% │ next spare · 2/7 free`.
+/// `work ▕██░░░░░░░░▏ 15% · 4h29m │ 7d 66% · 4d2h │ next spare · 2/7 free`.
 ///
 /// Right after a switch, when the window still reports the account just
 /// left, it adds `moving to` the active account. When no other account is
@@ -36,8 +36,9 @@ pub fn line(view: &Overview, window: Option<&str>, now: i64, paint: Paint) -> St
     parts.push(format!("{} {five}", paint.bold(shown)));
     if let Some(w) = row.and_then(|r| r.seven_day) {
         parts.push(format!(
-            "7d {}",
-            paint.level(w.used_percent, &format!("{:.0}%", w.used_percent))
+            "7d {} · {}",
+            paint.level(w.used_percent, &format!("{:.0}%", w.used_percent)),
+            time_left(w.resets_at - now)
         ));
     }
     if shown != active {
@@ -123,7 +124,7 @@ mod tests {
     fn shows_the_account_its_windows_and_the_next() {
         assert_eq!(
             line(&view(Some("spare"), 2), None, NOW, Paint::new(false)),
-            "work ▕██░░░░░░░░▏ 15% · 4h29m │ 7d 66% │ next spare · 2/2 free"
+            "work ▕██░░░░░░░░▏ 15% · 4h29m │ 7d 66% · 4d2h │ next spare · 2/2 free"
         );
     }
 
@@ -146,7 +147,7 @@ mod tests {
         }
         assert_eq!(
             line(&full, None, NOW, Paint::new(false)),
-            "work ▕██████████▏ 97% · 4h29m │ 7d 66% │ all full · spare free in 9m"
+            "work ▕██████████▏ 97% · 4h29m │ 7d 66% · 4d2h │ all full · spare free in 9m"
         );
     }
 
@@ -154,7 +155,7 @@ mod tests {
     fn the_only_account_with_room_shows_no_next() {
         assert_eq!(
             line(&view(None, 1), None, NOW, Paint::new(false)),
-            "work ▕██░░░░░░░░▏ 15% · 4h29m │ 7d 66%"
+            "work ▕██░░░░░░░░▏ 15% · 4h29m │ 7d 66% · 4d2h"
         );
     }
 

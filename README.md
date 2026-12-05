@@ -34,7 +34,7 @@ cc-shift setup           # once; switching is automatic from now on
 Then use Claude Code as you always do. Under the prompt you see which account is active and how much of it is used:
 
 ```text
-work ▕██████░░░░▏ 60% · 3h33m │ 7d 31% │ next spare · 2/4 free
+work ▕██████░░░░▏ 60% · 3h33m │ 7d 31% · 3d20h │ next spare · 2/4 free
 ```
 
 ## Contents

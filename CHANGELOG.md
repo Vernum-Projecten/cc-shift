@@ -9,6 +9,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The status line shows when the 7-day window resets, as the 5-hour part
+  does: `7d 35% · 1d14h` (#141).
+
 ### Fixed
 
 - Parked logins are refreshed again. Anthropic's token endpoint answered
