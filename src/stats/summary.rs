@@ -154,7 +154,7 @@ pub fn summarize(
             });
         }
     }
-    let today = now.to_zoned(zone.clone()).date();
+    let today = now.to_zoned_datetime(zone.clone()).date();
     let mut projects: BTreeMap<&str, Row> = BTreeMap::new();
     let mut models: BTreeMap<&str, Row> = BTreeMap::new();
     let mut days: BTreeMap<Date, Day> = BTreeMap::new();
@@ -187,7 +187,7 @@ pub fn summarize(
         model.cost.merge(&cost);
         let date = Timestamp::from_second(response.at)
             .map_err(Error::Period)?
-            .to_zoned(zone.clone())
+            .to_zoned_datetime(zone.clone())
             .date();
         let day = days.entry(date).or_insert_with(|| Day {
             date,
@@ -283,7 +283,7 @@ fn account_at(timeline: &[(i64, String)], at: i64) -> Option<&str> {
 /// Returns the start of `period` in Unix seconds, or `None` for all time.
 fn start(period: Period, now: Timestamp, zone: &TimeZone) -> Result<Option<i64>, Error> {
     let today = now
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .start_of_day()
         .map_err(Error::Period)?;
     let at = match period {

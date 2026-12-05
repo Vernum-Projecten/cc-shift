@@ -61,7 +61,7 @@ fn clock(at: i64, now: i64, zone: &TimeZone) -> String {
     let zoned = |seconds: i64| {
         jiff::Timestamp::from_second(seconds)
             .ok()
-            .map(|t| t.to_zoned(zone.clone()))
+            .map(|t| t.to_zoned_datetime(zone.clone()))
     };
     match (zoned(at), zoned(now)) {
         (Some(at), Some(now)) if at.date() == now.date() => {
@@ -184,7 +184,11 @@ fn early_start(started: &[String], wanted: u8, at: i64, zone: &TimeZone, paint: 
     }
     let resets = jiff::Timestamp::from_second(at + 5 * 3_600).map_or_else(
         |_| "?".to_owned(),
-        |t| t.to_zoned(zone.clone()).strftime("%H:%M").to_string(),
+        |t| {
+            t.to_zoned_datetime(zone.clone())
+                .strftime("%H:%M")
+                .to_string()
+        },
     );
     let mut text = format!("{} · windows reset at {resets}", started.join(", "));
     if started.len() < usize::from(wanted) {
