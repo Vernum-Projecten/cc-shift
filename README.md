@@ -378,6 +378,8 @@ cargo uninstall cc-shift   # or delete the binary from ~/.local/bin
 
 **An account shows `failing`.** Anthropic did not answer its last refresh or usage read, or answered with an error such as 429 (too many requests). `cc-shift` keeps its last numbers and shows how old they are, chooses it only after every account with current numbers, and tries again at the time shown, waiting longer after each failure (up to 6 hours). After a day of failures `cc-shift status` names it above the table; `cc-shift login <name>` and `/login` give it a new login and clear the wait.
 
+**The active account shows `usage read failing`.** Anthropic's usage endpoint answered `cc-shift`'s read of the active account with an error, usually 429. Its login is fine and its numbers stay current, because the status line reports them after every reply; `cc-shift` tries the read again within 5 minutes. Nothing needs to be done.
+
 **What happens when every account is full?** `cc-shift` stays on the current account, and `cc-shift status` shows which account frees up first and when.
 
 **Something does not work.** Run `cc-shift doctor`: it checks every part of the setup and prints the command that fixes each problem.

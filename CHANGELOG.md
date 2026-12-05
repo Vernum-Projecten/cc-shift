@@ -9,6 +9,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `cc-shift status` no longer calls the active account failing when
+  Anthropic's usage endpoint answers its usage read with 429. It says
+  `usage read failing` with the retry time, and never suggests
+  `cc-shift login` for the active account. The active account now waits at
+  most 5 minutes between usage reads after failures, so `cc-shift` keeps
+  seeing it fill up while the main session waits on subagents (#148).
+
 ## [0.1.6] - 2026-12-05
 
 ### Added
