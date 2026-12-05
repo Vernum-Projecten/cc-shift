@@ -128,7 +128,7 @@ fn describe(event: &Event, at: i64, zone: &TimeZone, paint: Paint) -> (&'static 
         Event::LoggedOut { account } => (
             "logged out",
             paint.red(&format!(
-                "{account}: refresh refused · run cc-shift add {account}"
+                "{account}: refresh refused · run cc-shift login {account}"
             )),
         ),
         Event::AllFull {
@@ -325,7 +325,7 @@ mod tests {
              \x20 today 09:30   setup        work active · status line and hook installed\n\
              \x20 today 12:30   switch       work → spare · 5h at 95% · spare had 10% used\n\
              \x20 today 14:30   switch       spare → extra · limit hit (hook)\n\
-             \x20 today 15:30   logged out   old: refresh refused · run cc-shift add old\n\
+             \x20 today 15:30   logged out   old: refresh refused · run cc-shift login old\n\
              \x20 today 16:30   all full     staying on extra · work frees up in 1h10m\n\
              \x20 today 17:40   free again   work is free again after 1h10m\n\
              \x20 today 18:30   use          work → spare · by hand\n\

@@ -8,13 +8,13 @@
 //! and the automatic switch against the real Keychain and files.
 
 pub mod activate;
-pub mod add;
 pub mod completion;
 pub mod doctor;
 pub mod help;
 pub mod hook;
 pub mod list;
 pub mod log;
+pub mod login;
 pub mod parse;
 pub mod refresh;
 pub mod remove;
@@ -62,7 +62,7 @@ where
             report(&format!("{reason}\n\n{}", parse::USAGE));
             return ExitCode::from(USAGE_ERROR);
         }
-        Command::Add(name) => add::run(&name).map(|never| match never {}),
+        Command::Login(name) => login::run(&name).map(|never| match never {}),
         Command::List => list::run(),
         Command::Use(name) => activate::run(&name),
         Command::Setup => setup::run(),
@@ -72,7 +72,7 @@ where
         Command::Completion(shell) => completion::run(&shell),
         Command::Remove(name) => remove::run(&name),
         Command::Uninstall { all } => uninstall::run(all),
-        Command::Status { json } => status::run(json),
+        Command::Status { now, json } => status::run(now, json),
         Command::Stats(options) => stats::run(&options),
         Command::HookRateLimit => {
             hook::run();

@@ -17,7 +17,7 @@ use crate::store::profile::ProfilesRoot;
 pub fn run() -> Result<(), Error> {
     let names = ProfilesRoot::from_env()?.list()?;
     if names.is_empty() {
-        report("no profiles yet; create one with 'cc-shift add <name>'");
+        report("no profiles yet; create one with 'cc-shift login <name>'");
         return Ok(());
     }
     let mut stdout = std::io::stdout().lock();

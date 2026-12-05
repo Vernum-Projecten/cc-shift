@@ -29,7 +29,7 @@ use crate::error::Error;
     windows,
     expect(
         clippy::exit,
-        reason = "Windows has no exec, so cc-shift add ends with the exit code of claude as exec would"
+        reason = "Windows has no exec, so cc-shift login ends with the exit code of claude as exec would"
     )
 )]
 pub fn exec_claude(config_dir: &Path) -> Result<Infallible, Error> {

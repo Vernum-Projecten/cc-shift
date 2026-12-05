@@ -4,9 +4,9 @@
 //! `cc-shift completion zsh|powershell`: prints a shell completion script.
 //!
 //! zsh is the default shell on macOS, and PowerShell the shell of Windows.
-//! Each script completes the commands, the profile names after `use` and
-//! `remove` (read from `cc-shift list` each time, so new profiles complete at
-//! once) and the flags
+//! Each script completes the commands for people, the profile names after
+//! `login`, `add`, `use` and `remove` (read from `cc-shift list` each time,
+//! so new profiles complete at once) and the flags
 //! (<https://zsh.sourceforge.io/Doc/Release/Completion-System.html>,
 //! <https://learn.microsoft.com/powershell/module/microsoft.powershell.core/register-argumentcompleter>).
 
@@ -23,13 +23,11 @@ pub const ZSH: &str = r#"#compdef cc-shift
 _cc_shift() {
   local -a commands
   commands=(
-    'add:create a profile and run /login in it'
+    'login:log in an account, creating its profile when it is new'
     'setup:install cc-shift in Claude Code'
     'status:show every account with its usage'
     'stats:show token totals per project and model'
     'use:make an account active now'
-    'refresh:refresh parked logins and read their usage'
-    'list:print the profiles'
     'doctor:check the setup'
     'log:show the history'
     'remove:delete a profile and its login'
@@ -43,8 +41,8 @@ _cc_shift() {
     return
   fi
   case ${words[2]} in
-    use|remove) compadd -- ${(f)"$(cc-shift list 2>/dev/null)"} ;;
-    status) compadd -- --json ;;
+    login|add|use|remove) compadd -- ${(f)"$(cc-shift list 2>/dev/null)"} ;;
+    status) compadd -- --now --json ;;
     stats) compadd -- --since --all --project --cost --per-account --json ;;
     uninstall) compadd -- --all ;;
     log) compadd -- --since --all --verbose --json ;;
@@ -67,13 +65,11 @@ pub const POWERSHELL: &str = r"# PowerShell completion for cc-shift. Load it wit
 Register-ArgumentCompleter -Native -CommandName 'cc-shift', 'cc-shift.exe' -ScriptBlock {
   param($wordToComplete, $commandAst, $cursorPosition)
   $commands = [ordered]@{
-    'add' = 'create a profile and run /login in it'
+    'login' = 'log in an account, creating its profile when it is new'
     'setup' = 'install cc-shift in Claude Code'
     'status' = 'show every account with its usage'
     'stats' = 'show token totals per project and model'
     'use' = 'make an account active now'
-    'refresh' = 'refresh parked logins and read their usage'
-    'list' = 'print the profiles'
     'doctor' = 'check the setup'
     'log' = 'show the history'
     'remove' = 'delete a profile and its login'
@@ -90,9 +86,11 @@ Register-ArgumentCompleter -Native -CommandName 'cc-shift', 'cc-shift.exe' -Scri
     $values = @($commands.Keys)
   } else {
     switch ($before[1].ToString()) {
+      'login' { $values = @(cc-shift list 2>$null) }
+      'add' { $values = @(cc-shift list 2>$null) }
       'use' { $values = @(cc-shift list 2>$null) }
       'remove' { $values = @(cc-shift list 2>$null) }
-      'status' { $values = @('--json') }
+      'status' { $values = @('--now', '--json') }
       'stats' { $values = @('--since', '--all', '--project', '--cost', '--per-account', '--json') }
       'uninstall' { $values = @('--all') }
       'log' { $values = @('--since', '--all', '--verbose', '--json') }
@@ -129,14 +127,12 @@ mod tests {
     use super::{POWERSHELL, ZSH, run};
     use crate::error::Error;
 
-    const COMMANDS: [&str; 14] = [
-        "add",
+    const COMMANDS: [&str; 12] = [
+        "login",
         "setup",
         "status",
         "stats",
         "use",
-        "refresh",
-        "list",
         "doctor",
         "log",
         "remove",
@@ -168,7 +164,7 @@ mod tests {
 
     #[test]
     fn powershell_profile_names_come_from_cc_shift_list() {
-        for command in ["use", "remove"] {
+        for command in ["login", "add", "use", "remove"] {
             assert!(
                 POWERSHELL.contains(&format!(
                     "'{command}' {{ $values = @(cc-shift list 2>$null) }}"
@@ -181,6 +177,7 @@ mod tests {
     #[test]
     fn powershell_completes_the_flags_zsh_completes() {
         for flag in [
+            "--now",
             "--json",
             "--since",
             "--all",
@@ -225,13 +222,11 @@ mod tests {
     #[test]
     fn every_command_completes() {
         for command in [
-            "add",
+            "login",
             "setup",
             "status",
             "stats",
             "use",
-            "refresh",
-            "list",
             "doctor",
             "log",
             "remove",
@@ -246,8 +241,19 @@ mod tests {
     #[test]
     fn profile_names_come_from_cc_shift_list() {
         assert!(
-            ZSH.contains("use|remove) compadd -- ${(f)\"$(cc-shift list"),
+            ZSH.contains("login|add|use|remove) compadd -- ${(f)\"$(cc-shift list"),
             "{ZSH}"
         );
+    }
+
+    #[test]
+    fn neither_script_offers_the_commands_people_do_not_run() {
+        for command in ["refresh", "list", "statusline", "hook"] {
+            assert!(!ZSH.contains(&format!("'{command}:")), "{command} in zsh");
+            assert!(
+                !POWERSHELL.contains(&format!("'{command}' = '")),
+                "{command} in PowerShell"
+            );
+        }
     }
 }

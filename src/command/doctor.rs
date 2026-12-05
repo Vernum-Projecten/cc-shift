@@ -34,14 +34,14 @@ pub enum Level {
 /// The fix for a login cc-shift cannot read.
 #[cfg(target_os = "macos")]
 const UNREADABLE_LOGIN_FIX: &str =
-    "allow cc-shift to use the Keychain item, or run cc-shift add again";
+    "allow cc-shift to use the Keychain item, or run cc-shift login again";
 /// The fix for a login cc-shift cannot read.
 #[cfg(target_os = "linux")]
 const UNREADABLE_LOGIN_FIX: &str =
-    "check that you can read the profile's .credentials.json, or run cc-shift add again";
+    "check that you can read the profile's .credentials.json, or run cc-shift login again";
 /// The fix for a login cc-shift cannot read.
 #[cfg(windows)]
-const UNREADABLE_LOGIN_FIX: &str = "check that you can read the profile's .credentials.json and that Claude Code does not use Credential Manager, or run cc-shift add again";
+const UNREADABLE_LOGIN_FIX: &str = "check that you can read the profile's .credentials.json and that Claude Code does not use Credential Manager, or run cc-shift login again";
 
 /// One check and, when it did not pass, the command that fixes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,12 +152,12 @@ pub fn checks<L: Logins>(setup: &Setup<'_, L>) -> Vec<Check> {
     };
     match profiles.len() {
         0 => {
-            out.push(Check::fail("no profiles yet", "cc-shift add <name>"));
+            out.push(Check::fail("no profiles yet", "cc-shift login <name>"));
             return out;
         }
         1 => out.push(Check::warn(
             "only one profile, so there is nothing to switch to",
-            "cc-shift add <name>",
+            "cc-shift login <name>",
         )),
         n => out.push(Check::ok(format!("{n} profiles"))),
     }
@@ -212,7 +212,7 @@ fn account_checks<L: Logins>(
                 if state.logged_out.contains(name) {
                     out.push(Check::warn(
                         format!("{name}: logged out"),
-                        format!("cc-shift add {name}, then /login"),
+                        format!("cc-shift login {name}, then /login"),
                     ));
                 } else {
                     out.push(Check::ok(format!(
@@ -223,11 +223,11 @@ fn account_checks<L: Logins>(
             }
             (Ok(None), _) => out.push(Check::fail(
                 format!("{name}: no stored login"),
-                format!("cc-shift add {name}, then /login"),
+                format!("cc-shift login {name}, then /login"),
             )),
             (_, Ok(None) | Err(_)) => out.push(Check::fail(
                 format!("{name}: no signed-in account"),
-                format!("cc-shift add {name}, then /login"),
+                format!("cc-shift login {name}, then /login"),
             )),
             (Err(error), _) => out.push(Check::fail(
                 format!("{name}: {error}"),
@@ -239,7 +239,7 @@ fn account_checks<L: Logins>(
         out.push(Check::fail(
             format!("{} are signed in to the same account", names.join(" and ")),
             format!(
-                "cc-shift add {}, then /login with its own account",
+                "cc-shift login {}, then /login with its own account",
                 names.last().map_or("", String::as_str)
             ),
         ));

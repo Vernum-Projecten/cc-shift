@@ -40,7 +40,7 @@ use std::process::ExitCode;
 ///
 /// Returns the process exit code: success after printing help, `1` for a
 /// failed command and `2` for a command line `cc-shift` does not understand.
-/// `cc-shift add` replaces this process with Claude Code and does not return.
+/// `cc-shift login` replaces this process with Claude Code and does not return.
 #[must_use]
 pub fn run<I>(args: I) -> ExitCode
 where

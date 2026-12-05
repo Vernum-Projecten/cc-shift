@@ -48,7 +48,7 @@ pub fn run() -> Result<(), Error> {
     }
     if root.list()?.is_empty() {
         report(
-            "no profiles yet; add them with 'cc-shift add <name>', then run 'cc-shift setup' again",
+            "no profiles yet; add them with 'cc-shift login <name>', then run 'cc-shift setup' again",
         );
         return Ok(());
     }

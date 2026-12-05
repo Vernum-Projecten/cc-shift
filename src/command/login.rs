@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vernum Projecten B.V.
 // SPDX-License-Identifier: Apache-2.0
 
-//! `cc-shift add <name>`: creates a profile and starts Claude Code in it for
-//! `/login`.
+//! `cc-shift login <name>` (also `add`): creates the profile when it is new
+//! and starts Claude Code in it for `/login`.
 
 use std::convert::Infallible;
 use std::ffi::OsStr;
