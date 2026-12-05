@@ -51,7 +51,7 @@ fn explains_how_to_create_the_first_profile() -> io::Result<()> {
     let out = sandbox.run(&["status"])?;
     assert_eq!(out.status.code(), Some(0), "exit code");
     assert!(
-        stderr(&out).contains("cc-shift add <name>"),
+        stderr(&out).contains("cc-shift login <name>"),
         "{}",
         stderr(&out)
     );

@@ -12,8 +12,8 @@ use crate::usage::{Window, time_left};
 /// The width of one window cell: bar, percentage and time to reset.
 const CELL: usize = 23;
 
-/// Renders the status table: a summary line, then one row per account in
-/// the order `cc-shift` uses them.
+/// Renders the status table: a summary line, a line per account that needs
+/// attention, then one row per account in the order `cc-shift` uses them.
 #[must_use]
 pub fn table(view: &Overview, now: i64, paint: Paint) -> String {
     let width = view
@@ -24,7 +24,12 @@ pub fn table(view: &Overview, now: i64, paint: Paint) -> String {
         .unwrap_or(0)
         .max("ACCOUNT".len());
     let mut out = summary(view, paint);
-    out.push_str("\n\n");
+    out.push('\n');
+    for line in attention(view, now) {
+        out.push_str(&paint.yellow(&format!("! {line}")));
+        out.push('\n');
+    }
+    out.push('\n');
     out.push_str(&paint.dim(&format!(
         "  {}  {}  {}  STATE",
         pad("ACCOUNT", width),
@@ -55,6 +60,29 @@ pub fn table(view: &Overview, now: i64, paint: Paint) -> String {
         );
     }
     out
+}
+
+/// An account whose refresh or read has failed this long, in seconds, is
+/// named above the table.
+const ATTENTION_AFTER: i64 = 24 * 60 * 60;
+
+/// Returns a line for each account that needs the user: a logged-out one,
+/// and one whose refresh or read has failed for [`ATTENTION_AFTER`] or more.
+fn attention(view: &Overview, now: i64) -> Vec<String> {
+    view.rows
+        .iter()
+        .filter_map(|row| {
+            let name = &row.name;
+            if row.status == Status::LoggedOut {
+                return Some(format!("{name} is logged out: run cc-shift login {name}"));
+            }
+            let failing = row.failing.filter(|f| now - f.since >= ATTENTION_AFTER)?;
+            Some(format!(
+                "{name} has failed to refresh for {}: run cc-shift login {name}",
+                time_left(now - failing.since)
+            ))
+        })
+        .collect()
 }
 
 /// The line above the table.
@@ -123,7 +151,7 @@ fn status(row: &Row, now: i64, paint: Paint) -> String {
         Status::Ready => paint.dim("ready"),
         Status::Full(at) => paint.red(&format!("full · free in {}", time_left(at - now))),
         Status::WeekFull(at) => paint.red(&format!("week full · free in {}", time_left(at - now))),
-        Status::LoggedOut => paint.red(&format!("logged out · run cc-shift add {}", row.name)),
+        Status::LoggedOut => paint.red(&format!("logged out · run cc-shift login {}", row.name)),
         Status::Unknown(reason) => paint.yellow(&format!("unknown · {reason}")),
     }
 }
@@ -201,13 +229,14 @@ mod tests {
         assert_eq!(
             table(&view, NOW, Paint::new(false)),
             "cc-shift · 5 accounts · 2 free now · active work · next spare\n\
+             ! fifth is logged out: run cc-shift login fifth\n\
              \n\
              \x20 ACCOUNT  5-HOUR                   7-DAY                    STATE\n\
              ▶ work     ██░░░░░░░░  15%  4h29m   ███████░░░  66%  4d2h    active\n\
              \x20 spare    █░░░░░░░░░  10%  2h59m   ██████░░░░  64%  3d12h   next\n\
              \x20 third    ██████████ 100%  9m      █████░░░░░  49%  3d18h   full · free in 9m\n\
              \x20 fourth   not started              ██████████ 100%  16h29m  week full · free in 16h29m\n\
-             \x20 fifth    not started              not started              logged out · run cc-shift add fifth\n"
+             \x20 fifth    not started              not started              logged out · run cc-shift login fifth\n"
         );
     }
 
@@ -265,6 +294,7 @@ mod tests {
         assert_eq!(
             table(&view, NOW, Paint::new(false)),
             "cc-shift · 3 accounts · 3 free now · not set up: run cc-shift setup · next fresh\n\
+             ! old has failed to refresh for 6d0h: run cc-shift login old\n\
              \n\
              \x20 ACCOUNT  5-HOUR                   7-DAY                    STATE\n\
              \x20 fresh    not started              not started              next\n\

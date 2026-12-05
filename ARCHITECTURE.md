@@ -33,29 +33,37 @@ A refresh token works once: after a refresh the old one is dead, and presenting 
 
 ## 3. Commands
 
+The commands for people:
+
 | Command | What it does |
 |---|---|
-| `cc-shift add <name>` | Creates the profile and opens Claude Code in it to run `/login` once. |
+| `cc-shift login <name>` | Logs in an account: creates its profile when it is new, and opens Claude Code in it to run `/login`. The same command logs a logged-out account in again. `cc-shift add <name>` is the same command. |
 | `cc-shift setup` | Installs the status line and the hook in `~/.claude/settings.json` and makes the best account active. Run once. |
-| `cc-shift status` | Shows every account in the order of use, with both windows as bars, their reset times and each account's state. |
-| `cc-shift status --json` | The same overview as JSON, for scripts. |
-| `cc-shift stats` | Shows the tokens of all accounts together per project, model and day, read from Claude Code's transcripts; `--since`, `--all`, `--project`, `--cost`, `--per-account` and `--json` choose the period, one project, the cost at API prices, a split per account from the history, and JSON. |
+| `cc-shift status` | Shows every account in the order of use, with both windows as bars, their reset times and each account's state. It opens with a line per account that needs attention (logged out, or failing for a day or more) and the command that fixes it. `--now` waits for a refresh another process is running, so the numbers are new; `--json` prints the overview as JSON, for scripts. |
 | `cc-shift use <name>` | Makes an account active now. Never needed; for steering by hand. |
-| `cc-shift list` | Prints the profile names. |
-| `cc-shift refresh` | Refreshes parked logins and reads parked accounts' usage now. `cc-shift status` and the status line run it on their own. |
-| `cc-shift doctor` | Checks the setup and prints the command that fixes each problem. |
 | `cc-shift log` | Shows what `cc-shift` did: switches with their reason, refreshed and logged-out logins, and when all accounts were full and free again; `--since`, `--all`, `--verbose` and `--json`. |
+| `cc-shift stats` | Shows the tokens of all accounts together per project, model and day, read from Claude Code's transcripts; `--since`, `--all`, `--project`, `--cost`, `--per-account` and `--json` choose the period, one project, the cost at API prices, a split per account from the history, and JSON. |
+| `cc-shift doctor` | Checks the setup and prints the command that fixes each problem. |
 | `cc-shift remove <name>` | Deletes a profile and its Keychain login, after confirmation; never the active account. |
 | `cc-shift uninstall [--all]` | Undoes `cc-shift setup`; with `--all` also deletes every profile and its login. |
 | `cc-shift completion zsh\|powershell` | Prints the zsh or PowerShell completion script. |
 | `cc-shift version` | Prints the version; also `--version` and `-V`. |
 | `cc-shift help` | Prints the commands; also `-h` and `--help`. On a terminal it opens with the logo. |
-| `cc-shift statusline` | Called by Claude Code after every reply. Not run by hand. |
-| `cc-shift hook rate-limit` | Called by Claude Code when a turn hits a usage limit. Not run by hand. |
 
-After `cc-shift add` for each account and one `cc-shift setup`, `cc-shift` tracks every account and switches on its own.
+`log` and `stats` read their period with one parser: `--since` takes a count with `m` (minutes, `log` only), `h` or `d`, and `--all` takes everything; both take `--json`.
 
-A profile name uses ASCII letters, digits, `-` and `_`, starts with a letter or digit, and is not a command word (`add`, `setup`, `status`, `use`, `list`, `statusline`, `hook`, `help`, `remove`, `refresh`, `doctor`, `uninstall`, `completion`, `log`, `version`, `stats`), nor `early`, a command of older versions. A new profile may not differ from an existing one only in case, and on Windows a name is not a device name (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, in any case; <https://learn.microsoft.com/windows/win32/fileio/naming-a-file>).
+The commands that Claude Code, `cc-shift` itself and scripts run, listed apart in `cc-shift help`:
+
+| Command | What it does |
+|---|---|
+| `cc-shift statusline` | Called by Claude Code after every reply. |
+| `cc-shift hook rate-limit` | Called by Claude Code when a turn hits a usage limit. |
+| `cc-shift refresh` | Refreshes parked logins and reads usage. The status line starts it in the background, and `cc-shift status` runs it; run by hand it says per account what happened, or that another run is busy. |
+| `cc-shift list` | Prints the profile names, one per line. The completion scripts read it, including scripts printed by older versions, so it stays. |
+
+After `cc-shift login` for each account and one `cc-shift setup`, `cc-shift` tracks every account and switches on its own.
+
+A profile name uses ASCII letters, digits, `-` and `_`, starts with a letter or digit, and is not a command word (`add`, `login`, `setup`, `status`, `use`, `list`, `statusline`, `hook`, `help`, `remove`, `refresh`, `doctor`, `uninstall`, `completion`, `log`, `version`, `stats`), nor `early`, a command of older versions. A new profile may not differ from an existing one only in case, and on Windows a name is not a device name (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, in any case; <https://learn.microsoft.com/windows/win32/fileio/naming-a-file>).
 
 ## 4. Automatic switching
 
@@ -120,7 +128,7 @@ At `cc-shift setup` the login already in `~/.claude` has no profile. It is a sep
 
 ### Refreshing parked logins
 
-A parked login has no Claude Code process to refresh it, so `cc-shift` does. When a parked account's usage is due to be read and its access token is close to expiry, `cc-shift` takes the lock, sends the refresh token to Anthropic's OAuth token endpoint, and writes the new tokens back to the same item at once. Every request names itself `User-Agent: cc-shift/<version>`: the token endpoint answers curl's own `curl/<version>` with 429 before it looks at the token (#140). Claude Code has no command that refreshes a login without a prompt, and a prompt would spend usage and start the 5-hour window, so `cc-shift` makes the call itself. `cc-shift` never refreshes the active login: Claude Code does that. A refused refresh (a revoked login) marks the account logged out; `cc-shift add <name>` and `/login` fix it. Any other failure leaves the item as it was. Every failed refresh or read, a refused one included, is recorded per account in the state with its time and status, and the account is not asked again until the wait is over: 5 minutes after the first failure, doubled per further failure up to 6 hours, and never shorter than the `retry-after` of a 429 (<https://platform.claude.com/docs/en/api/rate-limits>). A success clears the record, and so does `cc-shift add <name>`. A failing account keeps its last numbers, `cc-shift status` shows their age and the failure, and the selection rule ranks it with the unknown accounts, after every account with current numbers.
+A parked login has no Claude Code process to refresh it, so `cc-shift` does. When a parked account's usage is due to be read and its access token is close to expiry, `cc-shift` takes the lock, sends the refresh token to Anthropic's OAuth token endpoint, and writes the new tokens back to the same item at once. Every request names itself `User-Agent: cc-shift/<version>`: the token endpoint answers curl's own `curl/<version>` with 429 before it looks at the token (#140). Claude Code has no command that refreshes a login without a prompt, and a prompt would spend usage and start the 5-hour window, so `cc-shift` makes the call itself. `cc-shift` never refreshes the active login: Claude Code does that. A refused refresh (a revoked login) marks the account logged out; `cc-shift login <name>` fixes it. Any other failure leaves the item as it was. Every failed refresh or read, a refused one included, is recorded per account in the state with its time and status, and the account is not asked again until the wait is over: 5 minutes after the first failure, doubled per further failure up to 6 hours, and never shorter than the `retry-after` of a 429 (<https://platform.claude.com/docs/en/api/rate-limits>). A success clears the record, and so does `cc-shift login <name>`. A failing account keeps its last numbers, `cc-shift status` shows their age and the failure, and the selection rule ranks it with the unknown accounts, after every account with current numbers.
 
 ## 6. Where things are stored
 
@@ -179,9 +187,10 @@ src/
 ├── anthropic/    http: requests through curl with the request on stdin;
 │                 oauth: the refresh and usage calls; parked: keeping
 │                 parked accounts ready; backoff: the wait after a
-│                 failed refresh or read
+│                 failed refresh or read; run_lock: one refresh run
+│                 at a time
 └── claude_code/  settings (cc-shift setup), statusline (record and print),
-                  launch (exec claude for cc-shift add)
+                  launch (exec claude for cc-shift login)
 ```
 
 Code that differs per operating system lives in a `macos/`, `linux/` or `windows/` folder inside its own module, compiled only on that system; the login files are one module (`login/files.rs`) shared by Linux and Windows, which differ only in small details (`#[cfg(target_os = "...")]`); everything else is shared. `login::SystemLogins` and the removal in `early` pick the backend, so the commands name no system. Every import names the module that defines the item; there are no re-exports. A login never appears in debug output, and the Keychain and HTTP are behind traits, so tests use memory and fakes.
@@ -196,10 +205,10 @@ Every failure is one short line on stderr and a non-zero exit, and nothing is ig
 
 These need real accounts, so they are done once by the owner and recorded on the issue with the Claude Code version:
 
-- After `cc-shift add` for two accounts, Keychain Access shows one "Claude Code" item per profile (#6).
+- After `cc-shift login` for two accounts, Keychain Access shows one "Claude Code" item per profile (#6).
 - With two windows open on `~/.claude`, `cc-shift use` to the other account, then `/status` in both windows shows the new account.
 - The status line of the work accounts receives `rate_limits`.
-- On Linux, still to be done with real accounts: `cc-shift add` and `/login` write the profile's `.credentials.json` with mode 0600; two open windows follow `cc-shift use` and an automatic switch with their next message; a window refreshing during a switch loses no login.
+- On Linux, still to be done with real accounts: `cc-shift login` and `/login` write the profile's `.credentials.json` with mode 0600; two open windows follow `cc-shift use` and an automatic switch with their next message; a window refreshing during a switch loses no login.
 - On Windows (#112), still to be done with real accounts: two open windows follow `cc-shift use` and an automatic switch; the status line and the hook run with and without Git for Windows; a parked refresh and a window refreshing during a switch lose no login; and whether each account uses the login file or Credential Manager.
 
 ## 10. Security

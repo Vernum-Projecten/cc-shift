@@ -12,8 +12,9 @@ use crate::error::Error;
 
 /// The words `cc-shift` uses as commands, and `early`, a command of older
 /// versions; none of them can name a profile.
-pub const RESERVED: [&str; 17] = [
+pub const RESERVED: [&str; 18] = [
     "add",
+    "login",
     "setup",
     "status",
     "use",

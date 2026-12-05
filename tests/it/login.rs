@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vernum Projecten B.V.
 // SPDX-License-Identifier: Apache-2.0
 
-//! `cc-shift add <name>`: creates the profile folder and starts Claude Code in it.
+//! `cc-shift login <name>` and its other name `add`: creates the profile folder
+//! and starts Claude Code in it.
 
 use std::fs;
 use std::io;
@@ -144,5 +145,37 @@ fn fails_when_claude_is_not_on_path() -> io::Result<()> {
         "{}",
         stderr(&out)
     );
+    Ok(())
+}
+
+#[test]
+fn login_starts_claude_in_the_profile() -> io::Result<()> {
+    let sandbox = Sandbox::new()?;
+    let out = sandbox.run(&["login", "member1"])?;
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let dir = sandbox.root().join("member1");
+    assert_eq!(
+        sandbox.claude_call(),
+        Some(format!("CLAUDE_CONFIG_DIR={}\n", dir.display()))
+    );
+    Ok(())
+}
+
+#[test]
+fn login_clears_the_wait_after_failed_refreshes() -> io::Result<()> {
+    let sandbox = Sandbox::new()?;
+    fs::create_dir_all(sandbox.root().join("member1"))?;
+    fs::write(
+        sandbox.root().join("state.json"),
+        r#"{"failing": {
+            "member1": {"since": 1, "attempts": 3, "status": 429, "retry_at": 4102444800},
+            "member2": {"since": 1, "attempts": 1, "status": 429, "retry_at": 4102444800}
+        }}"#,
+    )?;
+    let out = sandbox.run(&["login", "member1"])?;
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let state = fs::read_to_string(sandbox.root().join("state.json"))?;
+    assert!(!state.contains("\"member1\""), "{state}");
+    assert!(state.contains("\"member2\""), "{state}");
     Ok(())
 }

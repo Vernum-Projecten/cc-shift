@@ -12,11 +12,10 @@
 //! Claude Code does that. Its usage is read with its access token when the
 //! status line has not reported new numbers for [`ACTIVE_STALE_SECONDS`].
 
-use std::fs::File;
-
 use crate::anthropic::backoff::note_failure;
 use crate::anthropic::http::Http;
 use crate::anthropic::oauth::{self, Stored};
+use crate::anthropic::run_lock;
 use crate::error::Error;
 use crate::login::{Logins, Slot};
 use crate::store::history::{self, Event};
@@ -68,7 +67,7 @@ pub enum Run {
 ///
 /// An account whose refresh or read failed waits before it is asked again
 /// (see [`crate::anthropic::backoff`]); a refused login waits as well, until
-/// `cc-shift add` clears the wait.
+/// `cc-shift login` clears the wait.
 ///
 /// # Errors
 ///
@@ -81,7 +80,7 @@ pub fn refresh_all(
     root: &ProfilesRoot,
     now: i64,
 ) -> Result<Run, Error> {
-    let Some(_running) = single_run(root)? else {
+    let Some(_running) = run_lock::take(root)? else {
         return Ok(Run::Busy);
     };
     let mut reports = Vec::new();
@@ -269,44 +268,10 @@ fn read_usage_if_stale(
     Ok(true)
 }
 
-/// Takes the lock that keeps runs from overlapping; `None` when another run
-/// holds it.
-fn single_run(root: &ProfilesRoot) -> Result<Option<File>, Error> {
-    let (lock, path) = run_lock(root)?;
-    match lock.try_lock() {
-        Ok(()) => Ok(Some(lock)),
-        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-        Err(std::fs::TryLockError::Error(e)) => Err(state_error(&path, e)),
-    }
-}
-
-/// Opens the lock file that keeps refreshes from overlapping, and returns it
-/// with its path.
-fn run_lock(root: &ProfilesRoot) -> Result<(File, std::path::PathBuf), Error> {
-    let path = root.path().join(".refresh-lock");
-    std::fs::create_dir_all(root.path()).map_err(|e| state_error(root.path(), e))?;
-    let lock = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&path)
-        .map_err(|e| state_error(&path, e))?;
-    Ok((lock, path))
-}
-
-fn state_error(path: &std::path::Path, source: std::io::Error) -> Error {
-    Error::State {
-        path: path.to_path_buf(),
-        source,
-    }
-}
-
 #[cfg(test)]
 #[expect(clippy::panic_in_result_fn, reason = "test assertions")]
 mod tests {
-    use super::{
-        ACTIVE_STALE_SECONDS, Report, Run, STALE_SECONDS, any_stale, refresh_all, single_run,
-    };
+    use super::{ACTIVE_STALE_SECONDS, Report, Run, STALE_SECONDS, any_stale, refresh_all};
     use crate::anthropic::backoff::FIRST_BACKOFF_SECONDS;
     use crate::anthropic::http::{Http, Request, Response};
     use crate::error::Error;
@@ -714,7 +679,8 @@ mod tests {
     #[test]
     fn a_run_while_another_is_busy_says_so() -> Result<(), Box<dyn std::error::Error>> {
         let (_home, memory, file, root) = world(60)?;
-        let _other = single_run(&root)?.ok_or("the first run gets the lock")?;
+        let _other =
+            crate::anthropic::run_lock::take(&root)?.ok_or("the first run gets the lock")?;
         let http = fake();
         assert!(matches!(
             refresh_all(&memory, &http, &file, &root, NOW)?,

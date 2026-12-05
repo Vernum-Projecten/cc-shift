@@ -27,7 +27,7 @@ pub enum Error {
     DeviceName(String),
     /// A new profile name that differs from an existing profile only in case.
     #[error(
-        "'{name}' differs from the profile '{existing}' only in case; use 'cc-shift add {existing}' or another name"
+        "'{name}' differs from the profile '{existing}' only in case; use 'cc-shift login {existing}' or another name"
     )]
     NameCase {
         /// The name that was asked for.
@@ -80,7 +80,7 @@ pub enum Error {
         reason: String,
     },
     /// The account to switch to has no parked login.
-    #[error("'{0}' has no parked login; run 'cc-shift add {0}' and /login")]
+    #[error("'{0}' has no parked login; run 'cc-shift login {0}' and /login")]
     NoParkedLogin(String),
     /// Completion was asked for a shell `cc-shift` has no script for.
     #[error("no completion for '{0}'; cc-shift completes zsh and powershell")]
@@ -112,7 +112,7 @@ pub enum Error {
     },
     /// Anthropic's token endpoint refused a refresh: the login is revoked or
     /// expired.
-    #[error("'{0}' is logged out; run 'cc-shift add {0}' and /login")]
+    #[error("'{0}' is logged out; run 'cc-shift login {0}' and /login")]
     LoggedOut(String),
     /// A stored login or a response is not in the expected form.
     #[error("{0}")]

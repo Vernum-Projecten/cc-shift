@@ -13,6 +13,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The status line shows when the 7-day window resets, as the 5-hour part
   does: `7d 35% · 1d14h` (#141).
+- `cc-shift login <name>` logs in an account: it creates the profile when it
+  is new and also logs a logged-out account in again. `cc-shift add <name>`
+  does the same (#144).
+- `cc-shift status --now` waits for a refresh that is already running, so the
+  numbers it shows are new (#144).
+- `cc-shift status` names each account that needs you above the table: a
+  logged-out one, or one whose refresh has failed for a day or more, with the
+  command that fixes it (#144).
 
 ### Fixed
 
@@ -42,6 +50,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `cc-shift stats --cost` knows the prices of Claude Fable 5.2 and Claude
   Mythos 5.2 ($8 input, $40 output per million tokens), from Anthropic's
   pricing page of 2026-12-05 (#130).
+- `cc-shift help` lists the commands for people first, and the ones Claude
+  Code, `cc-shift` itself and scripts run (`statusline`, `hook rate-limit`,
+  `refresh`, `list`) apart. The completion scripts offer only the commands
+  for people (#144).
+- `log` and `stats` read `--since` and `--all` with one parser: both refuse
+  `--since` together with `--all`, and `log` no longer lets the later one win
+  (#144).
+- Messages that told you to run `cc-shift add <name>` now say
+  `cc-shift login <name>`, and `login` can no longer name a profile (#144).
 
 ## [0.1.5] - 2026-10-27
 

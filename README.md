@@ -25,8 +25,8 @@
 ```sh
 cargo install cc-shift
 
-cc-shift add work        # run /login with your first account, then quit
-cc-shift add spare       # run /login with your second account, then quit
+cc-shift login work      # run /login with your first account, then quit
+cc-shift login spare     # run /login with your second account, then quit
 
 cc-shift setup           # once; switching is automatic from now on
 ```
@@ -155,7 +155,7 @@ cc-shift completion powershell | Out-String | Invoke-Expression
 **1. Add each account once.** For every account:
 
 ```sh
-cc-shift add work
+cc-shift login work
 ```
 
 Claude Code opens in that account's own profile. Run `/login`, sign in with that account, then quit Claude Code. To be sure you pick the right account, use a private browser window per account, or sign out of the previous account in the browser first.
@@ -230,13 +230,10 @@ A value outside 50 to 100 is ignored and the default is used.
 
 | Command | What it does |
 |---|---|
-| `cc-shift add <name>` | Creates a profile and opens Claude Code in it to run `/login` once. |
+| `cc-shift login <name>` | Opens Claude Code in the account's profile to run `/login`, and creates the profile when it is new. Also logs a logged-out account in again. `cc-shift add <name>` does the same. |
 | `cc-shift setup` | Turns on automatic switching. Run once. |
-| `cc-shift status` | Shows every account with its usage and the time until each limit resets, marks the active one, and names the next. |
-| `cc-shift status --json` | The same as JSON, for scripts ([shape](#json-for-scripts)). |
+| `cc-shift status` | Shows every account with its usage and the time until each limit resets, marks the active one, and names the next. Above the table it names any account that needs you, with the command that fixes it. `--now` waits for a refresh that is already running, so the numbers are new; `--json` prints JSON for scripts ([shape](#json-for-scripts)). |
 | `cc-shift use <name>` | Moves every open window to that account now. Never needed; for steering by hand. |
-| `cc-shift list` | Prints the profile names. |
-| `cc-shift refresh` | Refreshes the logins of the accounts that are not active and reads their usage now. Runs on its own as well. |
 | `cc-shift doctor` | Checks the setup (status line and hook, `claude`, every login and account, two profiles on one account, the state, a left-over early start job) and says how to fix what is wrong. |
 | `cc-shift log` | Shows the history: switches with their reason, refreshes, logged-out accounts and when all were full ([history](#history)). |
 | `cc-shift stats` | Shows the tokens of all accounts together per project and model ([token statistics](#token-statistics)). |
@@ -246,7 +243,9 @@ A value outside 50 to 100 is ignored and the default is used.
 | `cc-shift --version` | Prints the version (also `-V` and `cc-shift version`). |
 | `cc-shift help` | Prints the commands. |
 
-Claude Code itself runs `cc-shift statusline` after every reply and `cc-shift hook rate-limit` when a turn hits a limit; you never run those.
+`log` and `stats` take the same period flags: `--since` with a count of minutes (`30m`, `log` only), hours (`2h`) or days (`7d`), or `--all`.
+
+Some commands are for Claude Code, `cc-shift` itself and scripts, and `cc-shift help` lists them apart: Claude Code runs `cc-shift statusline` after every reply and `cc-shift hook rate-limit` when a turn hits a limit; the status line starts `cc-shift refresh` in the background to refresh parked logins and read usage (run by hand, it says per account what happened); and `cc-shift list` prints the profile names for the completion scripts.
 
 ### JSON for scripts
 
@@ -373,11 +372,11 @@ cargo uninstall cc-shift   # or delete the binary from ~/.local/bin
 
 **Windows says Claude Code keeps logins in Credential Manager.** Anthropic can switch a Windows account to Windows Credential Manager (or `CLAUDE_CODE_FORCE_WINDOWS_CREDMAN=1` does). Claude Code then reads Credential Manager first and would ignore a moved file, so `cc-shift` stops instead of switching, and `cc-shift doctor` names the account.
 
-**An account shows `logged out`.** Its login was revoked or expired. Run `cc-shift add <name>` and `/login` again.
+**An account shows `logged out`.** Its login was revoked or expired. Run `cc-shift login <name>` and `/login` again; `cc-shift status` names the account above the table.
 
-**An account shows `unknown`.** Its usage has not been read yet, or the usage request failed. `cc-shift refresh` reads it now.
+**An account shows `unknown`.** Its usage has not been read yet, or the usage request failed. `cc-shift status --now` shows it once the running refresh has read it.
 
-**An account shows `failing`.** Anthropic did not answer its last refresh or usage read, or answered with an error such as 429 (too many requests). `cc-shift` keeps its last numbers and shows how old they are, chooses it only after every account with current numbers, and tries again at the time shown, waiting longer after each failure (up to 6 hours). If it keeps failing for days, `cc-shift add <name>` and `/login` give it a new login and clear the wait.
+**An account shows `failing`.** Anthropic did not answer its last refresh or usage read, or answered with an error such as 429 (too many requests). `cc-shift` keeps its last numbers and shows how old they are, chooses it only after every account with current numbers, and tries again at the time shown, waiting longer after each failure (up to 6 hours). After a day of failures `cc-shift status` names it above the table; `cc-shift login <name>` and `/login` give it a new login and clear the wait.
 
 **What happens when every account is full?** `cc-shift` stays on the current account, and `cc-shift status` shows which account frees up first and when.
 
