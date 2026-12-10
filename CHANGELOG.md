@@ -9,6 +9,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A switch no longer stops every open session. Claude Code asks "Continue
+  this session as …?" when a conversation continues on another account, and
+  waits for an answer, so background workers stopped after each switch.
+  `cc-shift setup` now sets `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` under
+  `env` in `~/.claude/settings.json`, `cc-shift doctor` fails when it is
+  missing, and `cc-shift uninstall` removes it when `setup` added it. Run
+  `cc-shift setup` once after updating (#153).
+
 ## [0.1.7] - 2026-12-05
 
 ### Fixed

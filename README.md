@@ -168,7 +168,7 @@ Profile names use letters, digits, `-` and `_`, and start with a letter or digit
 cc-shift setup
 ```
 
-This adds a status line and a rate-limit hook to `~/.claude/settings.json` and keeps every other setting. The status line also runs every 30 seconds, so `cc-shift` keeps switching while your main session waits on subagents. Run `cc-shift setup` again after an upgrade; `cc-shift doctor` tells you when a setup is out of date. A status line you already had keeps working and is shown first. `cc-shift setup` then makes your best account active. Running it again changes nothing.
+This adds a status line and a rate-limit hook to `~/.claude/settings.json` and keeps every other setting. It also sets `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` under `env` there. Without it, Claude Code asks "Continue this session as …?" in every open window after a switch, and the session waits until you answer, so background workers stop. The status line also runs every 30 seconds, so `cc-shift` keeps switching while your main session waits on subagents. Run `cc-shift setup` again after an upgrade; `cc-shift doctor` tells you when a setup is out of date. A status line you already had keeps working and is shown first. `cc-shift setup` then makes your best account active. Running it again changes nothing.
 
 **3. Check it.** Send a message in any Claude Code window, then:
 
@@ -234,7 +234,7 @@ A value outside 50 to 100 is ignored and the default is used.
 | `cc-shift setup` | Turns on automatic switching. Run once. |
 | `cc-shift status` | Shows every account with its usage and the time until each limit resets, marks the active one, and names the next. Above the table it names any account that needs you, with the command that fixes it. `--now` waits for a refresh that is already running, so the numbers are new; `--json` prints JSON for scripts ([shape](#json-for-scripts)). |
 | `cc-shift use <name>` | Moves every open window to that account now. Never needed; for steering by hand. |
-| `cc-shift doctor` | Checks the setup (status line and hook, `claude`, every login and account, two profiles on one account, the state, a left-over early start job) and says how to fix what is wrong. |
+| `cc-shift doctor` | Checks the setup (status line and hook, Claude Code's account prompt, `claude`, every login and account, two profiles on one account, the state, a left-over early start job) and says how to fix what is wrong. |
 | `cc-shift log` | Shows the history: switches with their reason, refreshes, logged-out accounts and when all were full ([history](#history)). |
 | `cc-shift stats` | Shows the tokens of all accounts together per project and model ([token statistics](#token-statistics)). |
 | `cc-shift remove <name>` | Deletes a profile and its stored login, after you type `yes`. The active account cannot be removed. |
@@ -360,7 +360,7 @@ cc-shift uninstall --all   # removes the status line, the hook, every profile an
 cargo uninstall cc-shift   # or delete the binary from ~/.local/bin
 ```
 
-`cc-shift uninstall` without `--all` only removes the status line and the hook (and puts back a status line you had before), and keeps the profiles. `--all` asks you to type `yes` first. The login in `~/.claude` stays, so Claude Code keeps working with the account that was active.
+`cc-shift uninstall` without `--all` only removes the status line and the hook (and puts back a status line you had before), turns Claude Code's account prompt back on when `cc-shift setup` turned it off, and keeps the profiles. `--all` asks you to type `yes` first. The login in `~/.claude` stays, so Claude Code keeps working with the account that was active.
 
 ## FAQ
 

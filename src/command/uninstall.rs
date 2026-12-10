@@ -19,7 +19,8 @@ use crate::store::state::StateFile;
 /// Undoes `cc-shift setup`, and with `all` removes every profile.
 ///
 /// The status line and the hook leave `~/.claude/settings.json` and the
-/// user's own status line comes back. With `all`, every profile folder and
+/// user's own status line comes back. Claude Code's account prompt is turned
+/// on again when `cc-shift setup` turned it off. With `all`, every profile folder and
 /// its Keychain item are deleted after the user types `yes`.
 ///
 /// The login in `~/.claude` stays, so Claude Code keeps working with the
@@ -33,22 +34,36 @@ pub fn run(all: bool) -> Result<(), Error> {
     let home = home()?;
     let root = ProfilesRoot::from_home(Some(home.clone().into_os_string()))?;
     let file = StateFile::in_root(&root);
-    let previous = if root.path().is_dir() {
-        file.read()?.chained_statusline
+    let (previous, ours_dialog) = if root.path().is_dir() {
+        let state = file.read()?;
+        (state.chained_statusline, state.turned_off_account_dialog)
     } else {
-        None
+        (None, false)
     };
     let path = settings::settings_path(&home);
     let (cleaned, changed) =
         settings::uninstall(settings::read_settings(&path)?, previous.as_deref())?;
-    if changed {
+    let (cleaned, dialog_changed) = if ours_dialog {
+        settings::turn_on_account_dialog(cleaned)?
+    } else {
+        (cleaned, false)
+    };
+    if changed || dialog_changed {
         settings::write_settings(&path, &cleaned)?;
+    }
+    if changed {
         report(&format!(
             "removed the status line and the rate-limit hook from {}",
             path.display()
         ));
     } else {
         report("the status line and the hook were not installed");
+    }
+    if dialog_changed {
+        report("turned Claude Code's account prompt back on");
+    }
+    if ours_dialog {
+        file.update(|state| state.turned_off_account_dialog = false)?;
     }
     if early::remove(&home)? {
         report("removed the scheduled early start job an older version installed");

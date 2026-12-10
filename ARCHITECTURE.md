@@ -38,7 +38,7 @@ The commands for people:
 | Command | What it does |
 |---|---|
 | `cc-shift login <name>` | Logs in an account: creates its profile when it is new, and opens Claude Code in it to run `/login`. The same command logs a logged-out account in again. `cc-shift add <name>` is the same command. |
-| `cc-shift setup` | Installs the status line and the hook in `~/.claude/settings.json` and makes the best account active. Run once. |
+| `cc-shift setup` | Installs the status line and the hook in `~/.claude/settings.json`, turns off Claude Code's account prompt there (`CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`, #153), and makes the best account active. Run once. |
 | `cc-shift status` | Shows every account in the order of use, with both windows as bars, their reset times and each account's state. It opens with a line per account that needs attention (logged out, or failing for a day or more) and the command that fixes it. `--now` waits for a refresh another process is running, so the numbers are new; `--json` prints the overview as JSON, for scripts. |
 | `cc-shift use <name>` | Makes an account active now. Never needed; for steering by hand. |
 | `cc-shift log` | Shows what `cc-shift` did: switches with their reason, refreshed and logged-out logins, and when all accounts were full and free again; `--since`, `--all`, `--verbose` and `--json`. |
@@ -142,7 +142,7 @@ A parked login has no Claude Code process to refresh it, so `cc-shift` does. Whe
 | The history | `~/.claude-profiles/history.jsonl`, and `history.1.jsonl` after it rotates at about 1 MB | cc-shift |
 | The locks | `~/.claude-profiles/.lock` (state and switches), `.refresh-lock` (one refresh at a time), `.history-lock` | cc-shift |
 | Token counts read from the transcripts, per file | `~/.claude-profiles/stats-cache.json` | cc-shift stats |
-| Status line and hook | `~/.claude/settings.json` | cc-shift setup |
+| Status line, hook and `env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` | `~/.claude/settings.json` | cc-shift setup |
 
 Versions up to 0.1.3 had an early start (#35), a scheduled job that started some accounts' 5-hour windows before the workday. It is removed (#126). `cc-shift setup` and `cc-shift uninstall` delete what it left: on macOS the agent `~/Library/LaunchAgents/io.github.vernum-projecten.cc-shift.early-start.plist`, on Linux `cc-shift-early-start.service` and `.timer` in `~/.config/systemd/user/` (or `$XDG_CONFIG_HOME`), on Windows the Task Scheduler task `cc-shift early start` with `%LOCALAPPDATA%\cc-shift\early-start.xml`, and its empty working folder `early-start` in the user's cache folder. A state file that still holds `early_start` loads, and the field is dropped on the next write.
 

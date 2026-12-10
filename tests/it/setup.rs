@@ -39,6 +39,64 @@ fn installs_into_a_fresh_home() -> io::Result<()> {
 }
 
 #[test]
+fn turns_off_the_account_prompt() -> io::Result<()> {
+    let sandbox = Sandbox::new()?;
+    let out = sandbox.run(&["setup"])?;
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let value: serde_json::Value =
+        serde_json::from_str(&settings(&sandbox)?).map_err(io::Error::other)?;
+    assert_eq!(
+        value["env"]["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"],
+        serde_json::json!("1"),
+        "{value}"
+    );
+    assert!(
+        stderr(&out).contains("turned off Claude Code's account prompt"),
+        "{}",
+        stderr(&out)
+    );
+    Ok(())
+}
+
+#[test]
+fn an_earlier_setup_gains_the_account_prompt_setting() -> io::Result<()> {
+    let sandbox = Sandbox::new()?;
+    sandbox.run(&["setup"])?;
+    let path = sandbox.home().join(".claude/settings.json");
+    let mut value: serde_json::Value =
+        serde_json::from_str(&settings(&sandbox)?).map_err(io::Error::other)?;
+    if let Some(root) = value.as_object_mut() {
+        root.remove("env");
+    }
+    fs::write(&path, value.to_string())?;
+    let out = sandbox.run(&["setup"])?;
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(!stderr(&out).contains("already set up"), "{}", stderr(&out));
+    assert!(
+        settings(&sandbox)?.contains("\"CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG\": \"1\""),
+        "{}",
+        settings(&sandbox)?
+    );
+    Ok(())
+}
+
+#[test]
+fn uninstall_keeps_an_account_prompt_setting_the_user_made() -> io::Result<()> {
+    let sandbox = Sandbox::new()?;
+    fs::create_dir_all(sandbox.home().join(".claude"))?;
+    let original = r#"{"env": {"CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1"}}"#;
+    fs::write(sandbox.home().join(".claude/settings.json"), original)?;
+    sandbox.run(&["setup"])?;
+    let out = sandbox.run(&["uninstall"])?;
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let value: serde_json::Value =
+        serde_json::from_str(&settings(&sandbox)?).map_err(io::Error::other)?;
+    let expected: serde_json::Value = serde_json::from_str(original).map_err(io::Error::other)?;
+    assert_eq!(value, expected);
+    Ok(())
+}
+
+#[test]
 fn an_earlier_setup_gains_the_refresh_interval() -> io::Result<()> {
     let sandbox = Sandbox::new()?;
     sandbox.run(&["setup"])?;
