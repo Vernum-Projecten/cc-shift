@@ -9,6 +9,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-10
+
 ### Fixed
 
 - A switch no longer stops every open session. Claude Code asks "Continue
@@ -18,6 +20,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `env` in `~/.claude/settings.json`, `cc-shift doctor` fails when it is
   missing, and `cc-shift uninstall` removes it when `setup` added it. Run
   `cc-shift setup` once after updating (#153).
+
+### Security
+
+- `serde_json` is 1.0.157 and `serde` 1.0.230, past RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650 and RUSTSEC-2026-0659 and the yanked `serde` 1.0.229
+  (#154).
 
 ## [0.1.7] - 2026-12-05
 
@@ -363,7 +371,8 @@ Claude accounts on macOS on its own, before a usage limit is hit.
 - A token is never a command-line argument: Keychain writes and HTTP
   requests receive it on stdin.
 
-[Unreleased]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Vernum-Projecten/cc-shift/compare/v0.1.4...v0.1.5
