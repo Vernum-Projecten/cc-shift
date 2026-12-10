@@ -30,6 +30,10 @@ pub struct State {
     /// The status line command the user had before `cc-shift setup`, run after
     /// `cc-shift statusline` records usage.
     pub chained_statusline: Option<String>,
+    /// Whether `cc-shift setup` turned off Claude Code's account prompt, so
+    /// `cc-shift uninstall` turns it on again; one the user set is kept.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub turned_off_account_dialog: bool,
     /// A switch that has started and not yet finished.
     pub pending: Option<Pending>,
     /// When `cc-shift` last switched on its own, in Unix seconds.

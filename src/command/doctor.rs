@@ -123,6 +123,7 @@ pub fn checks<L: Logins>(setup: &Setup<'_, L>) -> Vec<Check> {
         ),
     });
     out.push(settings_check(setup));
+    out.extend(account_dialog_check(setup));
     let state = match setup.file.read() {
         Ok(state) => {
             out.push(Check::ok("the state file is readable"));
@@ -262,6 +263,24 @@ fn settings_check<L: Logins>(setup: &Setup<'_, L>) -> Check {
     }
 }
 
+/// Checks that Claude Code's account prompt is off, so a switch does not stop
+/// the open sessions; nothing to say when the settings cannot be read, which
+/// the settings check reports.
+fn account_dialog_check<L: Logins>(setup: &Setup<'_, L>) -> Option<Check> {
+    let read = settings::read_settings(&settings::settings_path(setup.home)).ok()?;
+    Some(if settings::account_dialog_off(&read) {
+        Check::ok("Claude Code's account prompt is off, so a switch does not stop sessions")
+    } else {
+        Check::fail(
+            format!(
+                "Claude Code's account prompt is on, so every switch stops open sessions until someone answers ({}=1 is missing)",
+                settings::ACCOUNT_DIALOG_VARIABLE
+            ),
+            "cc-shift setup",
+        )
+    })
+}
+
 /// Renders the checks, one line each, with the fix under a failed one.
 #[must_use]
 pub fn render(checks: &[Check], paint: Paint) -> String {
@@ -392,7 +411,8 @@ mod tests {
         }
         let path = settings::settings_path(home.path());
         let installed = settings::install(serde_json::json!({}), BINARY)?;
-        settings::write_settings(&path, &installed.settings)?;
+        let (complete, _) = settings::turn_off_account_dialog(installed.settings)?;
+        settings::write_settings(&path, &complete)?;
         Ok((home, memory))
     }
 
@@ -462,6 +482,26 @@ mod tests {
             results.iter().any(|(level, text)| *level == Level::Fail
                 && text.contains("status line or the rate-limit hook")),
             "{results:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_account_prompt_left_on_fails() -> Result<(), Box<dyn std::error::Error>> {
+        let (home, memory) = home(&[("work", "id-1"), ("spare", "id-2")])?;
+        let path = settings::settings_path(home.path());
+        let (on, _) = settings::turn_on_account_dialog(settings::read_settings(&path)?)?;
+        settings::write_settings(&path, &on)?;
+        let results = run(&home, &memory)?;
+        assert!(
+            results.iter().any(|(level, text)| *level == Level::Fail
+                && text.contains("account prompt is on")),
+            "{results:?}"
+        );
+        assert!(
+            !results.iter().any(|(level, text)| *level == Level::Fail
+                && text.contains("status line or the rate-limit hook")),
+            "the status line and the hook are still fine: {results:?}"
         );
         Ok(())
     }

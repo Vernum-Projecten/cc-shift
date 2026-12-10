@@ -9,7 +9,9 @@
 //! background subagents (<https://code.claude.com/docs/en/statusline>), and
 //! the hook a
 //! `StopFailure` entry with matcher `rate_limit`
-//! (<https://code.claude.com/docs/en/hooks>). Every other setting is kept.
+//! (<https://code.claude.com/docs/en/hooks>). It also turns off Claude Code's
+//! prompt before a conversation continues on another account, which would
+//! stop every window after a switch. Every other setting is kept.
 
 use std::fs;
 use std::io;
@@ -114,6 +116,75 @@ pub fn install(settings: Value, cs_path: &str) -> Result<Installed, Error> {
         previous_statusline,
         changed,
     })
+}
+
+/// The environment variable that turns off Claude Code's prompt before a
+/// conversation continues on another account.
+///
+/// Without it every open window stops at "Continue this session as …?"
+/// after a switch, and waits for a person to answer. Claude Code reads it
+/// from the `env` of the settings (<https://code.claude.com/docs/en/settings>).
+pub const ACCOUNT_DIALOG_VARIABLE: &str = "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG";
+
+/// Returns whether `settings` turn off Claude Code's account prompt, with
+/// [`ACCOUNT_DIALOG_VARIABLE`] set to `1` under `env`.
+#[must_use]
+pub fn account_dialog_off(settings: &Value) -> bool {
+    account_dialog_value(settings).and_then(Value::as_str) == Some("1")
+}
+
+/// Returns whether `settings` set [`ACCOUNT_DIALOG_VARIABLE`] at all, to any
+/// value.
+#[must_use]
+pub fn account_dialog_set(settings: &Value) -> bool {
+    account_dialog_value(settings).is_some()
+}
+
+fn account_dialog_value(settings: &Value) -> Option<&Value> {
+    settings.get("env")?.get(ACCOUNT_DIALOG_VARIABLE)
+}
+
+/// Sets [`ACCOUNT_DIALOG_VARIABLE`] to `1` under `env` in `settings`,
+/// keeping every other variable. Returns the settings and whether anything
+/// changed.
+///
+/// # Errors
+///
+/// Returns [`Error::Settings`] when `settings`, or its `env`, is not a JSON
+/// object.
+pub fn turn_off_account_dialog(settings: Value) -> Result<(Value, bool), Error> {
+    if account_dialog_off(&settings) {
+        return Ok((settings, false));
+    }
+    let Value::Object(mut root) = settings else {
+        return Err(not_an_object("the settings"));
+    };
+    root.entry("env")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or_else(|| not_an_object("env"))?
+        .insert(ACCOUNT_DIALOG_VARIABLE.to_owned(), json!("1"));
+    Ok((Value::Object(root), true))
+}
+
+/// Removes [`ACCOUNT_DIALOG_VARIABLE`] from the `env` of `settings`, and an
+/// `env` left empty. Returns the settings and whether anything changed.
+///
+/// # Errors
+///
+/// Returns [`Error::Settings`] when `settings` is not a JSON object.
+pub fn turn_on_account_dialog(settings: Value) -> Result<(Value, bool), Error> {
+    let Value::Object(mut root) = settings else {
+        return Err(not_an_object("the settings"));
+    };
+    let Some(Value::Object(env)) = root.get_mut("env") else {
+        return Ok((Value::Object(root), false));
+    };
+    let changed = env.remove(ACCOUNT_DIALOG_VARIABLE).is_some();
+    if env.is_empty() {
+        root.remove("env");
+    }
+    Ok((Value::Object(root), changed))
 }
 
 /// Removes this tool's status line and rate-limit hook from `settings`.
@@ -520,6 +591,58 @@ mod tests {
         let (cleaned, _) = super::uninstall(installed.settings, None)?;
         assert_eq!(cleaned, json!({}), "old name, nothing left");
         Ok(())
+    }
+
+    #[test]
+    fn turning_off_the_account_prompt_keeps_other_variables() -> Result<(), Error> {
+        let (done, changed) =
+            super::turn_off_account_dialog(json!({"env": {"FOO": "bar"}, "model": "opus"}))?;
+        assert!(changed, "changed");
+        assert_eq!(
+            done,
+            json!({
+                "env": {"FOO": "bar", "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1"},
+                "model": "opus"
+            })
+        );
+        assert!(super::account_dialog_off(&done), "off");
+        let (again, changed) = super::turn_off_account_dialog(done.clone())?;
+        assert!(!changed, "a second run changes nothing");
+        assert_eq!(again, done);
+        Ok(())
+    }
+
+    #[test]
+    fn another_value_of_the_account_prompt_variable_is_set_to_one() -> Result<(), Error> {
+        let settings = json!({"env": {"CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "0"}});
+        assert!(!super::account_dialog_off(&settings), "0 leaves it on");
+        assert!(super::account_dialog_set(&settings), "but it is set");
+        let (done, changed) = super::turn_off_account_dialog(settings)?;
+        assert!(changed, "changed");
+        assert!(super::account_dialog_off(&done), "off");
+        Ok(())
+    }
+
+    #[test]
+    fn turning_the_account_prompt_on_removes_an_empty_env() -> Result<(), Error> {
+        let (off, _) = super::turn_off_account_dialog(json!({"model": "opus"}))?;
+        let (on, changed) = super::turn_on_account_dialog(off)?;
+        assert!(changed, "changed");
+        assert_eq!(on, json!({"model": "opus"}));
+        let (kept, _) = super::turn_off_account_dialog(json!({"env": {"FOO": "bar"}}))?;
+        let (on, _) = super::turn_on_account_dialog(kept)?;
+        assert_eq!(on, json!({"env": {"FOO": "bar"}}), "other variables stay");
+        let (same, changed) = super::turn_on_account_dialog(json!({}))?;
+        assert!(!changed, "nothing to remove: {same}");
+        Ok(())
+    }
+
+    #[test]
+    fn an_env_that_is_not_an_object_is_refused() {
+        assert!(matches!(
+            super::turn_off_account_dialog(json!({"env": 3})),
+            Err(Error::Settings(_))
+        ));
     }
 
     #[test]
